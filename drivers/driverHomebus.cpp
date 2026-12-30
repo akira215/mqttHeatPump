@@ -259,6 +259,11 @@ void DriverHomebus::sendBytes(const std::vector<uint8_t>& datas)
 
 void DriverHomebus::start()
 {
+    // If already started do nothing
+    if (_rxTaskHandle != nullptr) 
+        return;
+
+
     // Set RST pin to low
     gpio_set_level(_enable, 0);
 

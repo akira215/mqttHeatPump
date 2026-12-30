@@ -1,7 +1,7 @@
 {
   "device": {
-    "identifiers": ["HeatPump_01"],
-    "name": "ESP Heat Manager",
+    "identifiers": ["heat_pump_01"],
+    "name": "ESP Heat Pump",
     "manufacturer": "Akira Corp.",
     "model": "mqttHeatPump"
   },
@@ -9,11 +9,18 @@
     "name": "PAC_MQTT_Bridge",
     "sw_version": "1.0"
   },
+  "availability": [
+    {
+      "topic": ")json" CONFIG_TOPIC_BASE R"json(status/online",
+      "payload_available": "online",
+      "payload_not_available": "offline"
+    }
+  ],
   "components": {
     "heating": {
       "platform": "climate",
       "name": "Heat Pump Thermostat",
-      "unique_id": "HeatPump_01_climate",
+      "unique_id": "heat_pump_01_climate",
       "precision": 0.1,
       "temp_step": 0.5,
       "min_temp": 5,
@@ -29,7 +36,7 @@
     "water_pressure": {
       "platform": "sensor",
       "name": "Water Pressure",
-      "unique_id": "HeatPump_01_pressure",
+      "unique_id": "heat_pump_01_pressure",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(pressure/state",
       "device_class": "pressure",
       "unit_of_measurement": "bar",
@@ -38,7 +45,7 @@
     "leaving_water_temperature": {
       "platform": "sensor",
       "name": "Leaving Water Temperature",
-      "unique_id": "HeatPump_01_leaving_temp",
+      "unique_id": "heat_pump_01_leaving_temp",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(leavingwater/temperature",
       "device_class": "temperature",
       "unit_of_measurement": "°C",
@@ -47,7 +54,7 @@
     "outdoor_temperature": {
       "platform": "sensor",
       "name": "Outdoor Temperature",
-      "unique_id": "HeatPump_01_outdoor_temperature",
+      "unique_id": "heat_pump_01_outdoor_temperature",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(outdoor/temperature",
       "device_class": "temperature",
       "unit_of_measurement": "°C",
@@ -56,7 +63,7 @@
     "flow_rate": {
       "platform": "sensor",
       "name": "Flow rate",
-      "unique_id": "HeatPump_01_flow_rate",
+      "unique_id": "heat_pump_01_flow_rate",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(flowrate/flow",
       "device_class": "volume_flow_rate",
       "unit_of_measurement": "L/min",
@@ -65,7 +72,7 @@
     "backup_heater": {
       "platform": "sensor",
       "name": "Backup Heater Level",
-      "unique_id": "HeatPump_01_backup_heater",
+      "unique_id": "heat_pump_01_backup_heater",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(backup_heater/level",
       "icon": "mdi:heating-coil",
       "device_class": "enum",
@@ -79,7 +86,7 @@
     "operation_mode": {
       "platform": "sensor",
       "name": "Operation mode",
-      "unique_id": "HeatPump_01_operation_mode",
+      "unique_id": "heat_pump_01_operation_mode",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(operation/mode",
       "icon": "mdi:cog-sync",
       "device_class": "enum",
@@ -92,7 +99,7 @@
     "dhw": {
       "platform": "climate",
       "name": "Domestic Hot Water",
-      "unique_id": "HeatPump_01_dhw",
+      "unique_id": "heat_pump_01_dhw",
       "precision": 0.1,
       "temp_step": 0.5,
       "min_temp": 5,
@@ -108,7 +115,7 @@
     "upstair": {
       "platform": "climate",
       "name": "Underfloor heating upstair",
-      "unique_id": "HeatPump_01_upstair",
+      "unique_id": "heat_pump_01_upstair",
       "precision": 0.1,
       "temp_step": 0.5,
       "min_temp": 5,
@@ -124,7 +131,7 @@
     "Upstair_leaving_temperature": {
       "platform": "sensor",
       "name": "Upstair Leaving Water Temperature",
-      "unique_id": "HeatPump_01_upstair_leaving_temp",
+      "unique_id": "heat_pump_01_upstair_leaving_temp",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(upstair/leavingwater/temperature",
       "device_class": "temperature",
       "unit_of_measurement": "°C",
@@ -133,7 +140,7 @@
     "Upstair_return_temperature": {
       "platform": "sensor",
       "name": "Upstair Retunr Water Temperature",
-      "unique_id": "HeatPump_01_upstair_return_temp",
+      "unique_id": "heat_pump_01_upstair_return_temp",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(upstair/returnwater/temperature",
       "device_class": "temperature",
       "unit_of_measurement": "°C",
@@ -142,7 +149,7 @@
     "Upstair_outdoor_temperature": {
       "platform": "sensor",
       "name": "Upstair Outdoor Temperature",
-      "unique_id": "HeatPump_01_upstair_outdoor_temp",
+      "unique_id": "heat_pump_01_upstair_outdoor_temp",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(upstair/outdoor/temperature",
       "device_class": "temperature",
       "unit_of_measurement": "°C",
@@ -151,7 +158,7 @@
     "Upstair_source_temperature": {
       "platform": "sensor",
       "name": "Upstair Source Temperature",
-      "unique_id": "HeatPump_01_upstair_source_temperature",
+      "unique_id": "heat_pump_01_upstair_source_temperature",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(upstair/source/temperature",
       "device_class": "temperature",
       "unit_of_measurement": "°C",
@@ -160,11 +167,19 @@
     "upstair_flow_rate": {
       "platform": "sensor",
       "name": "Upstair Flow rate",
-      "unique_id": "HeatPump_01_upstair_flow_rate",
+      "unique_id": "heat_pump_01_upstair_flow_rate",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(upstair/flowrate/flow",
       "device_class": "volume_flow_rate",
       "unit_of_measurement": "L/min",
       "state_class": "measurement"
+    },
+    "ipv6": {
+      "platform": "sensor",
+      "name": "IPv6 Address",
+      "unique_id": "heat_pump_01_ipv6",
+      "state_topic": ")json" CONFIG_TOPIC_BASE R"json(status/ipv6",
+      "entity_category": "diagnostic",
+      "icon": "mdi:ip-network"
     }
   }
 }

@@ -3,6 +3,8 @@
 #include "mqttClient.h"
 #include "thread.h"
 #include "deviceDatas.h"
+#include "cppgpio.h" 
+
 #include <string>
 
 #include "driverHomebus.h"
@@ -27,12 +29,12 @@ public:
     void threadEvent(esp_openthread_event_t event_id);
 
 private:
-    MqttClient*     _mqtt = nullptr;
-    Thread*         _thread = nullptr;
-    DriverHomebus*  _hbs    = nullptr;
-    DriverDaikin*   _daikin = nullptr;
-
-    DriverAhd*      _ahd = nullptr;
+    MqttClient*         _mqtt   = nullptr;
+    Thread*             _thread = nullptr;
+    DriverHomebus*      _hbs    = nullptr;
+    DriverDaikin*       _daikin = nullptr;
+    DriverAhd*          _ahd    = nullptr;
+    static GpioOutput   _led;
 
     //uint8_t buffer[UART0_BUFFER_SIZE];
 

@@ -13,18 +13,22 @@
 
 static const char *TAG = "MainApp";
 
+GpioOutput Main::_led { (gpio_num_t)CONFIG_PIN_LED };
+DeviceDatas Main::_deviceDatas{};
+
 Main App;
 
-DeviceDatas Main::_deviceDatas{};
+
 
 Main::Main()
 {
     // Setting the log level for each module
     esp_log_level_set("MainApp", ESP_LOG_VERBOSE);  // Put verbose to check available stack
     esp_log_level_set("MqttClient", ESP_LOG_DEBUG);
-    esp_log_level_set("DriverHomebus", ESP_LOG_INFO);
+    esp_log_level_set("DriverHomebus", ESP_LOG_VERBOSE);
     esp_log_level_set("DriverDaikin", ESP_LOG_VERBOSE);
     esp_log_level_set("DriverAhd", ESP_LOG_INFO);
+    _led.on();
 }
 
 // Static
@@ -67,10 +71,11 @@ void Main::setup(void)
 {
     ESP_LOGI(TAG,"---------- Starting App V0.3----------");
     // Thread Network (mqtt iniitialized after thread connection is ok)
+    
     _thread = new Thread();
     _thread->registerHandler(&Main::threadEvent, this);
     _thread->init();
-
+    
     #ifdef CONFIG_ENABLE_DAIKIN
         // HBS communication
         _hbs = new DriverHomebus();
@@ -78,7 +83,7 @@ void Main::setup(void)
 
         _hbs->registerCallback(&DriverDaikin::onDataReceived, _daikin);
 
-        _hbs->start();
+        //_hbs->start();
     #endif
 
     #ifdef CONFIG_ENABLE_AHD20
@@ -108,6 +113,10 @@ void  Main::threadEvent(esp_openthread_event_t eventId)
             _mqtt->registerDataHandler(&Main::onMqttData, this);
         }
 
+        // Transmit ipv6 QoS = 2, retain = true
+        _mqtt->enqueueData(std::string(CONFIG_TOPIC_BASE) + "status/ipv6", 
+                    _thread->getIpv6(), 2, 1);
+
     } else if (eventId == OPENTHREAD_EVENT_SET_DNS_SERVER) {
         ESP_LOGI(TAG, "Thread event set DNS server");
         // synchronise time
@@ -119,21 +128,36 @@ void  Main::threadEvent(esp_openthread_event_t eventId)
 void Main::onMqttConnection(bool connected, int res)
 {
     if (connected) {
+
+        _hbs->start();
+
         ESP_LOGI(TAG, "MQTT Connected. Session present: %d", res);
-        _mqtt->subscribeTopic(CONFIG_TOPIC_BASE "setpoint/set" , 2);
-        _mqtt->subscribeTopic(CONFIG_TOPIC_BASE "mode/set" , 2);
-        _mqtt->subscribeTopic(CONFIG_TOPIC_BASE "dhw_setpoint/set" , 2);
-        _mqtt->subscribeTopic(CONFIG_TOPIC_BASE "dhw_mode/set" , 2);
-        
+
         // send config message
         // Construct std::string from the string_view
         std::string jsonData(JSON_DEVICE_CONFIG);
 
         ESP_LOGI(TAG, "Sending %zu bytes of JSON", jsonData.size());
-        _mqtt->sendData("homeassistant/device/HeatPump/config", jsonData, 1, 1); // retain
+        _mqtt->enqueueData("homeassistant/device/HeatPump/config", jsonData, 1, 1); // retain
+
+        // Mark device as online
+        _mqtt->enqueueData(CONFIG_TOPIC_BASE "status/online", "online", 1, 1); // retain
+
+         // Transmit ipv6 QoS = 2, retain = true
+        _mqtt->enqueueData(std::string(CONFIG_TOPIC_BASE) + "status/ipv6", 
+                    _thread->getIpv6(), 2, 1);
+
+
+        _mqtt->subscribeTopic(CONFIG_TOPIC_BASE "setpoint/set" , 2);
+        _mqtt->subscribeTopic(CONFIG_TOPIC_BASE "mode/set" , 2);
+        _mqtt->subscribeTopic(CONFIG_TOPIC_BASE "dhw_setpoint/set" , 2);
+        _mqtt->subscribeTopic(CONFIG_TOPIC_BASE "dhw_mode/set" , 2);
+        
+        _daikin->defaultState(); // Publish a default state at startup
 
     } else {
         ESP_LOGW(TAG, "MQTT Disconnected. Error type: %d", res);
+        _led.on();
     }
 }
 
@@ -143,7 +167,7 @@ void Main::onMqttData(int msg_id, const std::string& topic, const std::string& d
     /******************************************************************** */
     /******************************************************************** */
     /******************************************************************** */
-    
+   /* 
     if (topic == (CONFIG_TOPIC_BASE "setpoint/set") ) {
         if(_daikin)
             _daikin->setSetpointTemperature(std::stof(data)); 
@@ -160,7 +184,7 @@ void Main::onMqttData(int msg_id, const std::string& topic, const std::string& d
         ESP_LOGW(TAG, "MQTT Data received not catched. Message ID: %d, Topic: %s, Data: %s", 
                                                         msg_id, topic.c_str(), data.c_str());
     }
-        
+        */
 }
 
 void Main::run(void)
@@ -187,6 +211,7 @@ void Main::run(void)
                     _messages[i].payload, _messages[i].qos, _messages[i].retain);
     }
 
+    _led.off();
     vTaskDelay(pdMS_TO_TICKS(2000)); // let time to reset watchdog
 }
 

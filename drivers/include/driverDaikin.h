@@ -34,6 +34,8 @@ public:
     DriverDaikin(DeviceDatas* datas, DriverHomebus* hbs);
     ~DriverDaikin();
 
+    void defaultState();
+
     void onDataReceived(const std::vector<uint8_t>& buffer);
 
     // Setters

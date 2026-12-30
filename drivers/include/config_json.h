@@ -14,8 +14,8 @@
 inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
 {
   "device": {
-    "identifiers": ["HeatPump_01"],
-    "name": "ESP Heat Manager",
+    "identifiers": ["heat_pump_01"],
+    "name": "ESP Heat Pump",
     "manufacturer": "Akira Corp.",
     "model": "mqttHeatPump"
   },
@@ -23,11 +23,18 @@ inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
     "name": "PAC_MQTT_Bridge",
     "sw_version": "1.0"
   },
+  "availability": [
+    {
+      "topic": ")json" CONFIG_TOPIC_BASE R"json(status/online",
+      "payload_available": "online",
+      "payload_not_available": "offline"
+    }
+  ],
   "components": {
     "heating": {
       "platform": "climate",
       "name": "Heat Pump Thermostat",
-      "unique_id": "HeatPump_01_climate",
+      "unique_id": "heat_pump_01_climate",
       "precision": 0.1,
       "temp_step": 0.5,
       "min_temp": 5,
@@ -43,7 +50,7 @@ inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
     "water_pressure": {
       "platform": "sensor",
       "name": "Water Pressure",
-      "unique_id": "HeatPump_01_pressure",
+      "unique_id": "heat_pump_01_pressure",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(pressure/state",
       "device_class": "pressure",
       "unit_of_measurement": "bar",
@@ -52,7 +59,7 @@ inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
     "leaving_water_temperature": {
       "platform": "sensor",
       "name": "Leaving Water Temperature",
-      "unique_id": "HeatPump_01_leaving_temp",
+      "unique_id": "heat_pump_01_leaving_temp",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(leavingwater/temperature",
       "device_class": "temperature",
       "unit_of_measurement": "°C",
@@ -61,17 +68,8 @@ inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
     "outdoor_temperature": {
       "platform": "sensor",
       "name": "Outdoor Temperature",
-      "unique_id": "HeatPump_01_outdoor_temperature",
+      "unique_id": "heat_pump_01_outdoor_temperature",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(outdoor/temperature",
-      "device_class": "temperature",
-      "unit_of_measurement": "°C",
-      "state_class": "measurement"
-    },
-    "return_water_temperature": {
-      "platform": "sensor",
-      "name": "Return Water Temperature",
-      "unique_id": "HeatPump_01_return_temp",
-      "state_topic": ")json" CONFIG_TOPIC_BASE R"json(returnwater/temperature",
       "device_class": "temperature",
       "unit_of_measurement": "°C",
       "state_class": "measurement"
@@ -79,7 +77,7 @@ inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
     "flow_rate": {
       "platform": "sensor",
       "name": "Flow rate",
-      "unique_id": "HeatPump_01_flow_rate",
+      "unique_id": "heat_pump_01_flow_rate",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(flowrate/flow",
       "device_class": "volume_flow_rate",
       "unit_of_measurement": "L/min",
@@ -88,7 +86,7 @@ inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
     "backup_heater": {
       "platform": "sensor",
       "name": "Backup Heater Level",
-      "unique_id": "HeatPump_01_backup_heater",
+      "unique_id": "heat_pump_01_backup_heater",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(backup_heater/level",
       "icon": "mdi:heating-coil",
       "device_class": "enum",
@@ -102,7 +100,7 @@ inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
     "operation_mode": {
       "platform": "sensor",
       "name": "Operation mode",
-      "unique_id": "HeatPump_01_operation_mode",
+      "unique_id": "heat_pump_01_operation_mode",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(operation/mode",
       "icon": "mdi:cog-sync",
       "device_class": "enum",
@@ -115,7 +113,7 @@ inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
     "dhw": {
       "platform": "climate",
       "name": "Domestic Hot Water",
-      "unique_id": "HeatPump_01_dhw",
+      "unique_id": "heat_pump_01_dhw",
       "precision": 0.1,
       "temp_step": 0.5,
       "min_temp": 5,
@@ -131,7 +129,7 @@ inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
     "upstair": {
       "platform": "climate",
       "name": "Underfloor heating upstair",
-      "unique_id": "HeatPump_01_upstair",
+      "unique_id": "heat_pump_01_upstair",
       "precision": 0.1,
       "temp_step": 0.5,
       "min_temp": 5,
@@ -147,7 +145,7 @@ inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
     "Upstair_leaving_temperature": {
       "platform": "sensor",
       "name": "Upstair Leaving Water Temperature",
-      "unique_id": "HeatPump_01_upstair_leaving_temp",
+      "unique_id": "heat_pump_01_upstair_leaving_temp",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(upstair/leavingwater/temperature",
       "device_class": "temperature",
       "unit_of_measurement": "°C",
@@ -156,7 +154,7 @@ inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
     "Upstair_return_temperature": {
       "platform": "sensor",
       "name": "Upstair Retunr Water Temperature",
-      "unique_id": "HeatPump_01_upstair_return_temp",
+      "unique_id": "heat_pump_01_upstair_return_temp",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(upstair/returnwater/temperature",
       "device_class": "temperature",
       "unit_of_measurement": "°C",
@@ -165,7 +163,7 @@ inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
     "Upstair_outdoor_temperature": {
       "platform": "sensor",
       "name": "Upstair Outdoor Temperature",
-      "unique_id": "HeatPump_01_upstair_outdoor_temp",
+      "unique_id": "heat_pump_01_upstair_outdoor_temp",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(upstair/outdoor/temperature",
       "device_class": "temperature",
       "unit_of_measurement": "°C",
@@ -174,7 +172,7 @@ inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
     "Upstair_source_temperature": {
       "platform": "sensor",
       "name": "Upstair Source Temperature",
-      "unique_id": "HeatPump_01_upstair_source_temperature",
+      "unique_id": "heat_pump_01_upstair_source_temperature",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(upstair/source/temperature",
       "device_class": "temperature",
       "unit_of_measurement": "°C",
@@ -183,11 +181,19 @@ inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
     "upstair_flow_rate": {
       "platform": "sensor",
       "name": "Upstair Flow rate",
-      "unique_id": "HeatPump_01_upstair_flow_rate",
+      "unique_id": "heat_pump_01_upstair_flow_rate",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(upstair/flowrate/flow",
       "device_class": "volume_flow_rate",
       "unit_of_measurement": "L/min",
       "state_class": "measurement"
+    },
+    "ipv6": {
+      "platform": "sensor",
+      "name": "IPv6 Address",
+      "unique_id": "heat_pump_01_ipv6",
+      "state_topic": ")json" CONFIG_TOPIC_BASE R"json(status/ipv6",
+      "entity_category": "diagnostic",
+      "icon": "mdi:ip-network"
     }
   }
 }

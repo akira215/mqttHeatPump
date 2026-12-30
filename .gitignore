@@ -24,3 +24,6 @@ dependencies.lock
 **/tank_PCB-backups/
 #FreeCad
 *.FCBak
+
+.clinerules/
+memory-bank/

@@ -125,16 +125,16 @@ struct ZonesMode {
 // Packet Type 0x10 - Operation Control (Request payload offsets)
 namespace OperatingPacket
 {
-  constexpr size_t CONTROL_MODE     = 0 + P1P2::HEADER_SIZE;
-  constexpr size_t DHW_POWER_STATUS = 1 + P1P2::HEADER_SIZE;
-  constexpr size_t ZONES_STATUS     = 2 + P1P2::HEADER_SIZE;
+  constexpr size_t CONTROL_MODE             = 0 + P1P2::HEADER_SIZE;
+  constexpr size_t DHW_POWER_STATUS         = 1 + P1P2::HEADER_SIZE;
+  constexpr size_t ZONES_STATUS             = 2 + P1P2::HEADER_SIZE;
   constexpr size_t DHW_SETPOINT_TEMPERATURE = 4 + P1P2::HEADER_SIZE;
   constexpr size_t SETPOINT_TEMPERATURE     = 8 + P1P2::HEADER_SIZE;
   constexpr size_t DISINFECTION_MODE        = 11 + P1P2::HEADER_SIZE;
   constexpr size_t ERROR_CODE               = 12 + P1P2::HEADER_SIZE; // 3 bytes
-  constexpr size_t DEFROST_OP         = 10 + P1P2::HEADER_SIZE; 
-  constexpr size_t CIRCULATION_PUMP   = 18 + P1P2::HEADER_SIZE; 
-  constexpr size_t DHW_MODE           = 19 + P1P2::HEADER_SIZE;
+  constexpr size_t DEFROST_OP               = 10 + P1P2::HEADER_SIZE; 
+  constexpr size_t CIRCULATION_PUMP         = 18 + P1P2::HEADER_SIZE; 
+  constexpr size_t DHW_MODE                 = 19 + P1P2::HEADER_SIZE;
 }
 
 // Packet Type 0x11 - Temperature readings
@@ -186,12 +186,10 @@ namespace StatusFlags
 // Helper Functions
 // =============================================================================
 
-// Convert fixed-point temperature (integer + fraction/256) to float
-inline float fixed_point_to_float(uint8_t integer, uint8_t fraction)
-{
-  return static_cast<float>(integer) + (static_cast<float>(fraction) / 256.0f);
-}
-
 inline float fixedPointToFloat(const std::vector<uint8_t>& buffer, size_t offset) {
   return static_cast<float>(buffer[offset]) + (static_cast<float>(buffer[offset + 1]) / 256.0f);
+}
+
+inline uint8_t intFromBytePos(const std::vector<uint8_t>& buffer, size_t offset) {
+  return static_cast<int>(buffer[offset]);
 }

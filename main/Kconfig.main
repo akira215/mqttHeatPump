@@ -1,7 +1,15 @@
 menu "General"
+
+    config PIN_LED
+        int "LED connected to ESP32"
+        range 0 30
+        default 11
+        help
+            GPIO connected to the Onboard LED. High is on.
+            
     config NTP_SERVER_NAME
         string "Local NTP server name"
-        default "ntp-server"
+        default "192.168.20.11"
         help
             used to get the time sync
     

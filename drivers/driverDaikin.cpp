@@ -117,47 +117,28 @@ uint8_t DriverDaikin::computeCRC(const std::vector<uint8_t>& data)
 //static 
 void DriverDaikin::printPacket(const std::vector<uint8_t>& data)
 {
-    time_t       now;
-    struct tm    timeinfo;
-    // Get the current system time (seconds since epoch)
-    time(&now);
-    // Convert time_t to a local tm structure
-    localtime_r(&now, &timeinfo);
 
-    printf("%04d-%02d-%02d %02d:%02d:%02d | ",
+    struct timeval tv;
+    struct tm      timeinfo;
+
+    // Wall-clock time with sub-second precision (esp_timer backed, us resolution)
+    gettimeofday(&tv, nullptr);
+    localtime_r(&tv.tv_sec, &timeinfo);
+
+    printf("%04d-%02d-%02d %02d:%02d:%02d.%03d | ",
         timeinfo.tm_year + 1900,
         timeinfo.tm_mon + 1,
         timeinfo.tm_mday,
         timeinfo.tm_hour,
         timeinfo.tm_min,
-        timeinfo.tm_sec);
-
+        timeinfo.tm_sec,
+        static_cast<int>(tv.tv_usec / 1000));
 
     for (uint8_t byte : data) {
         // %02X prints 0-15 as '00'-'0F' in uppercase hex
         printf("%02X ", byte); 
     }
     printf("\n"); // Newline at the end
-    /*
-    // Each byte needs 3 chars ("xx "), plus prefix (~15) and suffix
-    static constexpr size_t MAX_PRINT_BYTES = 48;
-    char str[16 + MAX_PRINT_BYTES * 3 + 2];
-    char *p = str;
-
-    size_t print_len = (data.size() > MAX_PRINT_BYTES) ? MAX_PRINT_BYTES : data.size();
-    p += sprintf(str, "len=%02d pkt=[", data.size());
-    for (size_t i = 0; i < print_len; i++) {
-        p += sprintf(p, "%02x ", data[i]);
-    }
-    
-    if (print_len > 0) {
-        *(p - 1) = ']';
-    } else {
-        *p++ = ']';
-    }
-    *p = 0;
-    ESP_LOGV(TAG, "%s", str);
-    */
 }
 
 // static, for debug
@@ -190,14 +171,21 @@ std::string DriverDaikin::byteToBinary(const std::vector<uint8_t>& data, size_t 
     return std::format("Byte {} : ", index - 3) + std::bitset<8>(data[index]).to_string();
 }
 
+void DriverDaikin::defaultState()
+{
+    _pDatas->setByKey(DataKey::heatingOn,               "off");
+    _pDatas->setByKey(DataKey::roomTemperature,         0.0f);
+    _pDatas->setByKey(DataKey::leavingTemperature,      0.0f);
+    _pDatas->setByKey(DataKey::outdoorTemperature,      0.0f);  
+    _pDatas->setByKey(DataKey::returnTemperature,       0.0f);
+    _pDatas->setByKey(DataKey::dhwCurrentTemperature,   0.0f);
+        
+
+}
 
 // this method only route the data to the correct handler
 void DriverDaikin::onDataReceived(const std::vector<uint8_t>& buffer)
 {
-    #ifdef CONFIG_PRINT_DAIKIN_PACKETS
-        printPacket(buffer);
-    #endif
-
     // Validate CRC
     uint8_t received_crc = buffer.back();
     uint8_t calculated_crc = computeCRC( buffer );
@@ -209,12 +197,20 @@ void DriverDaikin::onDataReceived(const std::vector<uint8_t>& buffer)
         return;
     }
 
+    #ifdef CONFIG_PRINT_DAIKIN_PACKETS
+        printPacket(buffer);
+    #endif
+
     // The 3 firts bytes are the header 
     uint8_t direction = buffer[0];
     uint8_t address = buffer[1];
     uint8_t packetType = buffer[2];
 
-    
+    // Just to log
+    //return;
+
+
+
     if (address == Address::MAIN_CONTROLLER)
     {
         bool isResponse = (direction == Direction::RESPONSE);
@@ -242,7 +238,7 @@ void DriverDaikin::onDataReceived(const std::vector<uint8_t>& buffer)
 
 
 
-
+/*
     // Logic start Here
     //float fVal = random_float_range(-2.0f, 40.0f);
     //_pDatas->setByKey(DataKey::roomTemperature, fVal);
@@ -266,51 +262,29 @@ void DriverDaikin::onDataReceived(const std::vector<uint8_t>& buffer)
         _pDatas->setByKey(DataKey::backupHeater, "backup_1_2");
         break;
     }
-    
+   */ 
 }
 
 // Packet type 10
 void DriverDaikin::onOperatingPacketReceived(const std::vector<uint8_t>& buffer, bool isResponse)
 {
-    
-    if (isResponse) // Response packet 40 00 10
-    {
-         if (buffer.size() < (OperatingPacket::DHW_MODE  + 1)){
+     if (buffer.size() < (OperatingPacket::DHW_MODE  + 1)){
             ESP_LOGW(TAG, "Request Packet type 10 length is %d < required %d. All packet is ignored", 
                         buffer.size(), (OperatingPacket::DHW_MODE  + 1));
             return;
-        }
+    }
 
-        _pDatas->setByKey(DataKey::debug, bytesToHex(buffer));
-
-       /*
-        _pDatas->setByKey(DataKey::leavingTemperature, 
-                        fixedPointToFloat(buffer, TemperaturePacket::LWT_TEMP_OFFSET));
-        
-        _pDatas->setByKey(DataKey::dhwCurrentTemperature, 
-                        fixedPointToFloat(buffer, TemperaturePacket::DWT_TEMP_OFFSET));
-        
-        _pDatas->setByKey(DataKey::outdoorTemperature, 
-                        fixedPointToFloat(buffer, TemperaturePacket::OUTDOOR_TEMP_OFFSET));
-        
-        _pDatas->setByKey(DataKey::returnTemperature, 
-                        fixedPointToFloat(buffer, TemperaturePacket::RWT_TEMP_OFFSET));
-        
-        _pDatas->setByKey(DataKey::roomTemperature, 
-                        fixedPointToFloat(buffer, TemperaturePacket::ROOM_TEMP_OFFSET));
-*/
+    // Sometimes it is response (packet 40 00 10) sometimes request (00 00 10)
+    _pDatas->setByKey(DataKey::heatingOn, 
+                        intFromBytePos(buffer, OperatingPacket::CONTROL_MODE ) == 1 ? "heat" : "off");
+    /*
+    if (isResponse) // Response packet 40 00 10
+    {
 
     } else { // Request packet 00 00 10
-        if (buffer.size() < (TemperaturePacket::REQ_ROOM_TEMP_OFFSET + 2)){
-            ESP_LOGW(TAG, "Request Packet type 11 length is %d < required %d. All packet is ignored", 
-                        buffer.size(), (TemperaturePacket::REQ_ROOM_TEMP_OFFSET + 2));
-            return;
-        }
 
-        _pDatas->setByKey(DataKey::debug, byteToBinary(buffer, 1));
-        //_pDatas->setByKey(DataKey::roomTemperature, 
-        //                fixedPointToFloat(buffer, TemperaturePacket::REQ_ROOM_TEMP_OFFSET));
     }
+    */
 }
 
 // Packet type 11

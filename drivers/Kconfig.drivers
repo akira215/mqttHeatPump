@@ -37,14 +37,14 @@ menu "GPIO Pins layout"
     config HBS_TX
         int "Homebus Tx"
         range 0 34
-        default 16
+        default 5
         help
             GPIO pin number for Homebus Tx (5 for mqttHeatPump PCB).
 
     config HBS_RX
         int "Homebus Rx"
         range 0 34
-        default 19
+        default 4
         help
             GPIO pin number for Homebus Rx (4 for mqttHeatPump PCB).
 
@@ -58,7 +58,7 @@ menu "GPIO Pins layout"
     config UART_TX
         int "UART Tx pin for AHD20"
         range 0 34
-        default 18
+        default 16
         help
             GPIO pin number for UART Tx that communicate with AHD20 (16 for mqttHeatPump PCB).
     

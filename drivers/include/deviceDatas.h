@@ -25,7 +25,8 @@
 
 // Define your keys as sequential integers starting at 0
 enum class DataKey : size_t {
-    roomTemperature = 0,
+    heatingOn = 0,
+    roomTemperature,
     setpointTemperature,
     heatPumpMode,
     waterPressure,
@@ -79,6 +80,7 @@ public:
     //  Concrete compile-time locked members (no heap allocation)
     // this should be aligned with the config definition of config_json.h
     // {std::string mqttTopic, int qos , int retain, int16_t minInterval, int16_t maxInterval , float delta }
+    Data<std::string>   heatingOn           {"mode/state", 0, 0, 1};       // Empty, minDelta = 0.5f
     Data<float>         roomTemperature     {"room/temperature",};       // Empty, minDelta = 0.5f
     Data<float>         setpointTemperature {"setpoint/state", 0, 0, 0};      // Empty, minDelta = 0.5f
     Data<std::string>   heatPumpMode        {"mode/state", 0, 0, 0};             // Empty, minDelta = 0.0f
@@ -97,6 +99,7 @@ public:
     // O(1) Direct-indexed array (order must match DataKey enum)
     static constexpr size_t kCount = static_cast<size_t>(DataKey::Count);
     const std::array<IData*, kCount> registry{{
+        &heatingOn,
         &roomTemperature,
         &setpointTemperature,
         &heatPumpMode,
