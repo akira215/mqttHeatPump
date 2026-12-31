@@ -51,5 +51,8 @@ private:
     std::array<MqttMessage, DeviceDatas::kCount> _messages {};
     static void startLocalNtpSync();
 
+    // one-shot scheduled task callback (esp_timer context)
+    void onStartupForceReport(void);
+
 
 }; // Main Class 

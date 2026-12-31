@@ -18,6 +18,16 @@ menu "General"
         default "CET-1CEST,M3.5.0,M10.5.0/3"
         help
             Enter the timezone
+
+    config STARTUP_FORCE_REPORT_DELAY
+        int "Delay before forcing a full report after start up (s, 0 = disabled)"
+        range 0 3600
+        default 60
+        help
+            After the first MQTT connection has seeded the default state, wait this
+            delay before forcing the publication of every populated value. Works
+            around values missed during the start up sequence, which would otherwise
+            stay wrong until the max reporting interval expires. 0 disables it.
     
 endmenu
 

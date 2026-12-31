@@ -4,6 +4,7 @@
 #include "freertos/task.h"
 
 #include "config_json.h"
+#include "scheduledTask.h"
 
 #include <format>
 #include <time.h>
@@ -159,6 +160,14 @@ void Main::onMqttConnection(bool connected, int res)
             // Seed the initial state before Homebus RX starts, so the broker and
             // Home Assistant get a state to work with at wake up
             _daikin->defaultState();
+            // Some values can be missed at start up (Homebus RX vs. MQTT timing):
+            // force one full report later, otherwise they stay wrong/empty until
+            // the max reporting interval expires
+            #if CONFIG_STARTUP_FORCE_REPORT_DELAY > 0
+            new ScheduledTask(&Main::onStartupForceReport, this,
+                              static_cast<uint64_t>(CONFIG_STARTUP_FORCE_REPORT_DELAY) * 1000ULL,
+                              std::string("startupForceReport"));
+            #endif
             firstConnection = false;
         } else {
             // Reconnect: republish the current values (no default reset)
@@ -207,6 +216,14 @@ void Main::onMqttData(int msg_id, const std::string& topic, const std::string& d
                                                         msg_id, topic.c_str(), data.c_str());
     }
         
+}
+
+// One-shot scheduled task callback (esp_timer context): the start up sequence
+// has settled, republish every populated value
+void Main::onStartupForceReport(void)
+{
+    ESP_LOGI(TAG, "Start up settled - forcing the report of all the values");
+    _deviceDatas.forceReportAll();
 }
 
 void Main::run(void)
