@@ -221,6 +221,8 @@ inline bool getBit(uint8_t byte, uint8_t bitPos) {
 }
 
 inline uint16_t uint16FromPosition(const std::vector<uint8_t>& buffer, size_t pos) {
+    if ((buffer[pos] == 0xFF)&&(buffer[pos+1] == 0xFE)) // marks for invalid data ?
+        return 0;
     return (static_cast<uint16_t>(buffer[pos]) << 8) |
             static_cast<uint16_t>(buffer[pos + 1]);
 }
