@@ -395,6 +395,10 @@ bool DriverDaikin::buildAuxAnswer(uint8_t packetType, const std::vector<uint8_t>
             if (_setpointRequest.load(std::memory_order_relaxed) >= 0) {
                 payload[5] = 0x01; // work-list byte 5 = 0x36 -> master sends `00 FF 36`
             }
+            if (_modeRequest.load(std::memory_order_relaxed) >= 0 ||
+                _dhwModeRequest.load(std::memory_order_relaxed) >= 0) {
+                payload[4] = 0x01; // work-list byte 4 = 0x35 -> master sends `00 FF 35`
+            }
             return true;
 
         case PacketType::INDOOR_UNIT_NAME: { // 0x36: parameter push, param 0x0000 = setpoint
@@ -407,6 +411,35 @@ bool DriverDaikin::buildAuxAnswer(uint8_t packetType, const std::vector<uint8_t>
                 payload[3] = static_cast<uint8_t>((pending >> 8) & 0xFF);
                 ESP_LOGI(TAG, "Sending setpoint 0x%04X = %ld (%.1f degC) in the 0x36 answer",
                          SETPOINT_PARAM, static_cast<long>(pending), pending / 10.0f);
+            }
+            return true;
+        }
+
+        case PacketType::OUTDOOR_UNIT_NAME: { // 0x35: ON/OFF switches, 3-byte entries (param u16 LE + value u8)
+            payload.assign(payloadLen, 0xFF); // "no data" like F0, unless a switch is pending
+            size_t pos = 0;
+            auto addSwitch = [&payload, &pos, payloadLen](uint16_t param, uint8_t value) {
+                if (pos + 3 > payloadLen) {
+                    return;
+                }
+                payload[pos++] = static_cast<uint8_t>(param & 0xFF);
+                payload[pos++] = static_cast<uint8_t>((param >> 8) & 0xFF);
+                payload[pos++] = value;
+            };
+
+            const int32_t mode = _modeRequest.exchange(-1, std::memory_order_relaxed);
+            if (mode >= 0) {
+                addSwitch(MODE_PARAM_A, static_cast<uint8_t>(mode)); // 0x0031
+                addSwitch(MODE_PARAM_B, static_cast<uint8_t>(mode)); // 0x002F
+                ESP_LOGI(TAG, "Sending heating mode %s (%ld) in the 0x35 answer",
+                         mode ? "heat" : "off", static_cast<long>(mode));
+            }
+
+            const int32_t dhw = _dhwModeRequest.exchange(-1, std::memory_order_relaxed);
+            if (dhw >= 0) {
+                addSwitch(DHW_MODE_PARAM, static_cast<uint8_t>(dhw)); // 0x0040
+                ESP_LOGI(TAG, "Sending DHW mode %s (%ld) in the 0x35 answer",
+                         dhw ? "heat" : "off", static_cast<long>(dhw));
             }
             return true;
         }
@@ -428,7 +461,6 @@ bool DriverDaikin::buildAuxAnswer(uint8_t packetType, const std::vector<uint8_t>
             return true;
 
         case PacketType::OPERATION_CONTROL: // 0x38
-        case PacketType::OUTDOOR_UNIT_NAME: // 0x35
         case PacketType::COUNTER_ALARM:     // 0x39
         case PacketType::UNKNOWN_3A:        // 0x3A
         case PacketType::UNKNOWN_3B:        // 0x3B
@@ -475,9 +507,10 @@ void DriverDaikin::sendResponse(uint8_t packetType, const std::vector<uint8_t>& 
 
 
 ///////////////////// Setters  /////////////////////
-// Only setSetpointTemperature() performs a bus write (0x36 param 0x0000, see
-// below); the other setters are stubs. The applied values are not stored in a
-// member: they are read back from the bus (40 00 10).
+// setSetpointTemperature() (0x36 param 0x0000), setMode() (0x35 params
+// 0x0031 / 0x002F) and setDhwMode() (0x35 param 0x0040) perform bus writes;
+// setDhwSetpointTemperature() is still a stub. Applied values are read back
+// from the bus.
 
 // Request a new heating setpoint (same mechanism as the real external
 // controllers): the value is not written directly - we first ask the master for
@@ -497,9 +530,26 @@ void DriverDaikin::setSetpointTemperature(float temp)
              temp, static_cast<long>(raw));
 }
 
+// Turn the heating ON ("heat") or OFF ("off") - same mechanism as F0: ask the
+// master for the `0x35` exchange (work-list byte 4 in the `40 FF 30` answer),
+// then answer `00 FF 35` with the switch pair 0x0031 / 0x002F = 1 (heat) or 0
+// (off) - 3-byte entries: param u16 LE + 1-byte value, 0xFF padding. The master
+// forwards it to the heat pump; the applied state comes back on `40 00 10`
+// byte 3 (CONTROL_MODE -> heatingOn).
+
 void DriverDaikin::setMode(const std::string& mode)
 {
-    ESP_LOGD(TAG, "Turning Heat Pump Mode to %s", mode.c_str());
+    int32_t value;
+    if (mode == "heat") {
+        value = 1;
+    } else if (mode == "off") {
+        value = 0;
+    } else {
+        ESP_LOGW(TAG, "Unknown mode \"%s\" - expected \"heat\" or \"off\"", mode.c_str());
+        return;
+    }
+    _modeRequest.store(value, std::memory_order_relaxed);
+    ESP_LOGI(TAG, "Heating mode %s requested - waiting for the 0x35 exchange", mode.c_str());
 }
 
 void DriverDaikin::setDhwSetpointTemperature(float temp)
@@ -507,7 +557,21 @@ void DriverDaikin::setDhwSetpointTemperature(float temp)
     ESP_LOGD(TAG, "DHW Setpoint temperature: %f", temp);
 }
 
+// Turn the DHW (ECS) ON ("heat") or OFF ("off") - same `0x35` switch channel as
+// setMode(); F0 writes param 0x0040 = 1 / 0 (`40 F0 35 40 00 00 FFx15 27` for off).
+// Our answer `40 FF 35 40 00 <v> FFx15` = A6 (off) / 7F (heat); the applied state
+// comes back on `40 00 10` byte 6 (DHW_POWER_STATUS -> dhwOn).
 void DriverDaikin::setDhwMode(const std::string& mode)
 {
-    ESP_LOGD(TAG, "Turning DHW Mode to %s", mode.c_str());
+    int32_t value;
+    if (mode == "heat") {
+        value = 1;
+    } else if (mode == "off") {
+        value = 0;
+    } else {
+        ESP_LOGW(TAG, "Unknown DHW mode \"%s\" - expected \"heat\" or \"off\"", mode.c_str());
+        return;
+    }
+    _dhwModeRequest.store(value, std::memory_order_relaxed);
+    ESP_LOGI(TAG, "DHW mode %s requested - waiting for the 0x35 exchange", mode.c_str());
 }

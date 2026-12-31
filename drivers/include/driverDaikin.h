@@ -42,6 +42,16 @@ class DriverDaikin final
     // wire value stays a u16 little-endian, built in buildAuxAnswer().
     std::atomic<int32_t> _setpointRequest{-1};         // 0.1 degC value pending, -1 = none
 
+    // --- heating ON/OFF write path: `0x35` switch params, 3-byte entries
+    //     (param u16 LE + 1-byte value), same pair and order as F0 writes ---
+    static constexpr uint16_t MODE_PARAM_A = 0x0031;
+    static constexpr uint16_t MODE_PARAM_B = 0x002F;
+    std::atomic<int32_t> _modeRequest{-1};             // 1 = heat, 0 = off, -1 = none
+
+    // --- DHW (ECS) ON/OFF write path: same `0x35` channel, param 0x0040 (as F0) ---
+    static constexpr uint16_t DHW_MODE_PARAM = 0x0040;
+    std::atomic<int32_t> _dhwModeRequest{-1};          // 1 = heat, 0 = off, -1 = none
+
 public:
     DriverDaikin(DeviceDatas* datas, DriverHomebus* hbs);
     ~DriverDaikin();
