@@ -32,7 +32,9 @@ namespace Direction
 namespace Address
 {
   constexpr uint8_t MAIN_CONTROLLER = 0x00;
-  constexpr uint8_t ESP32_CONTROLLER = 0xF0; // Could be 0xF1, check on the bus is F0 already exists
+  constexpr uint8_t AUX_FIRST = 0xF0;        // auxiliary slots polled by the master
+  constexpr uint8_t AUX_LAST = 0xFE;         // last auxiliary controller slot
+  constexpr uint8_t BROADCAST = 0xFF;        // 00 FF 30 broadcast poll, not a slot
 }
 
 // Packet types (third byte)
@@ -49,6 +51,10 @@ namespace PacketType
   constexpr uint8_t COUNTER_ALARM = 0x39;
   constexpr uint8_t UNKNOWN_3A = 0x3A;
   constexpr uint8_t UNKNOWN_31 = 0x31;
+  constexpr uint8_t UNKNOWN_3B = 0x3B;
+  constexpr uint8_t UNKNOWN_3C = 0x3C;
+  constexpr uint8_t UNKNOWN_3E = 0x3E;
+  constexpr uint8_t AUX_LAST = 0x3F; // last auxiliary controller packet type
 }
 
 // Operating modes

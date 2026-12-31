@@ -24,46 +24,9 @@
 #include "driverDaikin.h"
 #include "p1p2protocol.h"
 
-#include "esp_random.h" //todel
-
 #include <esp_log.h>
 
 static const char *TAG = "DriverDaikin";
-
-
-//TODEL
-// Returns a random float in the range [0.0f, 1.0f)
-float random_float(void) {
-    // Shift right by 8 bits to fit the 24-bit mantissa of a 32-bit float cleanly
-    return (esp_random() >> 8) * (1.0f / 16777216.0f);
-}
-
-// Returns a random float in a custom range [min, max)
-float random_float_range(float min, float max) {
-    return min + random_float() * (max - min);
-}
-
-static int random_int_range(int min, int max)
-{
-    if (min > max) {
-        std::swap(min, max);
-    }
-
-    constexpr uint64_t randomDomain = uint64_t{1} << 32;
-    const uint64_t range =
-        static_cast<uint64_t>(static_cast<int64_t>(max) - min) + 1;
-    const uint64_t limit = randomDomain - randomDomain % range;
-
-    uint32_t value;
-    do {
-        value = esp_random();
-    } while (static_cast<uint64_t>(value) >= limit);
-
-    return static_cast<int>(
-        static_cast<int64_t>(min) + static_cast<uint64_t>(value) % range
-    );
-}
-
 
 
 // Static
@@ -230,10 +193,25 @@ void DriverDaikin::onDataReceived(const std::vector<uint8_t>& buffer)
             return;
         }
 
-    } else if (address == Address::ESP32_CONTROLLER) {
-        onDedicatedPacketReceived(buffer);
+    } else if (_address != ADDRESS_UNKNOWN && address == _address) {
+        onDedicatedPacketReceived(buffer); // our slot on the auxiliary channel
         return;
-    }// (address == Address::MAIN_CONTROLLER)
+    } else if (address == Address::BROADCAST && direction == Direction::REQUEST
+               && packetType >= PacketType::POLL_AUX && packetType <= PacketType::AUX_LAST) {
+        // `00 FF 3x`: the master addresses "any auxiliary controller" - the
+        // enrollment dialog (`00 FF 30` answered -> master sends `00 FF 31`, ...)
+        // and the broadcast enumeration. `00 FF 30` also closes a discovery group.
+        if (_address == ADDRESS_UNKNOWN) {
+            detectAvailableAddress(buffer); // may reveal our slot on this very frame
+        }
+        onBroadcastRequest(buffer);
+        return;
+    } else if (_address == ADDRESS_UNKNOWN) {
+        // Address discovery: observe the auxiliary poll channel (`0x30`) until our
+        // slot is found - dead once _address is set (packet type test is inside)
+        detectAvailableAddress(buffer);
+        return;
+    } // (address == Address::MAIN_CONTROLLER)
 
 }
 
@@ -328,23 +306,201 @@ void DriverDaikin::onSoftTargetFlowPacketReceived(const std::vector<uint8_t>& bu
     }
 }
 
-// Packet dedicated to our device
+// Packet dedicated to our device (slot _address, once discovered).
+// Our own transmissions come back as RESPONSE echoes -> ignored; the requests
+// (`00 <_address> 3x`) are answered with the same payloads as the `00 FF 3x`
+// broadcast path, so a direct poll (`00 F2 30`) and a direct enumeration
+// (`00 F2 31/32/35/...`) are served too.
 void DriverDaikin::onDedicatedPacketReceived(const std::vector<uint8_t>& buffer)
 {
-    uint8_t packetType = buffer[2];
-    switch (packetType) {
-        case PacketType::POLL_AUX:
-            ESP_LOGV(TAG, "Poll auxiliary controller");
-            //sendAcknowledge(PacketType::POLL_AUX);
-            break;
+    if (buffer.size() < P1P2::HEADER_SIZE + 1) {
+        return; // malformed frame
+    }
+    if (buffer[0] == Direction::RESPONSE) {
+        return; // our own echo on the bus
+    }
 
-        case PacketType::OPERATION_CONTROL:
-            ESP_LOGV(TAG, "OPERATION_CONTROL");
-            //self->handle_control_packet(payload);
-            break;
+    const uint8_t packetType = buffer[2];
+    if (packetType < PacketType::POLL_AUX || packetType > PacketType::AUX_LAST) {
+        ESP_LOGW(TAG, "Message sent to our device type %d - not registered", packetType);
+        return;
+    }
+
+    std::vector<uint8_t> payload;
+    if (!buildAuxAnswer(packetType, buffer, payload)) {
+        return; // type not answered (already logged)
+    }
+    ESP_LOGD(TAG, "Answering `00 %02X %02X` on slot 0x%02X", _address, packetType, _address);
+    sendResponse(packetType, payload);
+}
+
+// Discover the first free auxiliary controller slot (Fx) on the bus.
+// The master polls the slots it knows with `00 Fx 30` and a device owning a slot
+// answers immediately with `40 Fx 30`. It never polls a slot nobody owns, so an
+// answer is the only proof that a slot is taken: the auxiliary poll group of a
+// master cycle is closed by the `00 FF 30` broadcast frame, and the first slot
+// of F0..FE that did not answer during the observed groups is ours.
+// One shot: it runs while _address == 0x00 and is never called again after.
+void DriverDaikin::detectAvailableAddress(const std::vector<uint8_t>& buffer)
+{
+    if (_address != ADDRESS_UNKNOWN || buffer.size() < P1P2::HEADER_SIZE) {
+        return; // already discovered / malformed frame
+    }
+
+    const uint8_t direction  = buffer[0];
+    const uint8_t address    = buffer[1]; // slot addressed by the master
+    const uint8_t packetType = buffer[2];
+
+    if (packetType != PacketType::POLL_AUX) {
+        return; // only the `0x30` frames carry the address handshake
+    }
+    
+    if (address == Address::BROADCAST) {
+        // `00 FF 30` broadcast: closes the auxiliary poll group of this cycle
+        if (direction == Direction::REQUEST && _polledMask != 0) {
+            commitAddress();
+        }
+        return;
+    }
+    if (address < Address::AUX_FIRST || address > Address::AUX_LAST) {
+        return;
+    }
+
+    const uint16_t bit = static_cast<uint16_t>(1U) << (address - Address::AUX_FIRST);
+
+    if (direction == Direction::RESPONSE) { // `40 Fx 30` -> a device owns this slot
+        _answeredMask |= bit;
+        ESP_LOGV(TAG, "Slot 0x%02X answered - Unavailable", address);
+        return;
+    }
+    if (direction != Direction::REQUEST) {
+        return;
+    }
+
+    if (_polledMask & bit) {
+        // the same slot is polled twice in a row: a new group started without its
+        // `00 FF 30` terminator (frame lost) -> close the previous one
+        commitAddress();
+    }
+    _polledMask |= bit;
+}
+
+// One auxiliary poll group was observed: the first slot nobody answered is ours
+// (a polled-and-silent slot and a never-polled slot are both free).
+// The masks accumulate over ADDRESS_DISCOVERY_CYCLES groups so a start in the
+// middle of a group cannot miss an answer.
+void DriverDaikin::commitAddress()
+{
+    _polledMask = 0;
+
+    if (++_cyclesSeen < ADDRESS_DISCOVERY_CYCLES) {
+        return; // keep accumulating, _answeredMask is preserved
+    }
+
+    for (uint8_t slot = Address::AUX_FIRST; slot <= Address::AUX_LAST; slot++) {
+        const uint16_t bit = static_cast<uint16_t>(1U) << (slot - Address::AUX_FIRST);
+        if ((_answeredMask & bit) == 0) { // nobody answered this slot
+            _address = slot;
+            ESP_LOGI(TAG, "Available auxiliary address found: 0x%02X (answered mask 0x%04X)",
+                     _address, static_cast<unsigned>(_answeredMask));
+            return;
+        }
+    }
+
+    // pathological: every slot answered -> keep listening, never overwrite _address
+    ESP_LOGW(TAG, "No free auxiliary address: all slots answered (mask 0x%04X)",
+             static_cast<unsigned>(_answeredMask));
+    _cyclesSeen   = 0;
+    _answeredMask = 0;
+}
+
+// `00 FF 3x` broadcast request: the master addresses "any auxiliary controller".
+// This is the enrollment dialog - answering `00 FF 30` with our slot makes the
+// master continue with `00 FF 31` (identity + date), then the rest of its
+// work-list (`32`, `35`, `36`, ...). Payloads mirror the real controllers:
+//   0x30: `01 <slot> 00x12`   -> 40 F0 30 01 00..00 EB / 40 F1 30 01 01..00 DD
+//   0x31: `00 00 00 01 00 00` + the request date/tick (F1's identity bytes)
+//   0x32: 16 x 0x00 (like F1)
+//   0x35/36/38/39/3A/3B/3C: all 0xFF, same length as the request (F0 answers
+//          "no data" that way); 0x3E echoes its sub-index byte, rest 0xFF
+// The answer is expected within ~20 ms (100 ms max) of the request. Silent while
+// our slot is still unknown. Runs in the rx task right after the frame is
+// decoded: sendBytes() is non-blocking (copy encoder) so it leaves within a few
+// ms; our own echo comes back as `address == _address`.
+void DriverDaikin::onBroadcastRequest(const std::vector<uint8_t>& buffer)
+{
+    if (_address == ADDRESS_UNKNOWN || buffer.size() < P1P2::HEADER_SIZE + 1) {
+        return; // discovery not finished yet / malformed frame
+    }
+
+    const uint8_t packetType = buffer[2];
+    std::vector<uint8_t> payload;
+    if (!buildAuxAnswer(packetType, buffer, payload)) {
+        return; // type not answered (already logged)
+    }
+
+    ESP_LOGD(TAG, "Answering `00 FF %02X` broadcast on slot 0x%02X", packetType, _address);
+    sendResponse(packetType, payload);
+}
+
+// Build the answer payload of an auxiliary controller request (`00 Fx 3x` direct
+// or `00 FF 3x` broadcast), mirroring the real controllers on this bus:
+//   0x30: `01 <slot> 00x12`   (F0 -> ...EB, F1 -> ...DD, F2 -> ...87)
+//   0x31: `00 00 00 01 00 00` + the request date/tick echoed (F1's identity)
+//   0x32: 16 x 0x00 (like F1)
+//   0x35/36/38/39/3A/3B/3C: all 0xFF, same length as the request (F0 "no data")
+//   0x3E: sub-index echoed, rest 0xFF (F0)
+// Returns false when the type is not answered.
+bool DriverDaikin::buildAuxAnswer(uint8_t packetType, const std::vector<uint8_t>& buffer,
+                                  std::vector<uint8_t>& payload)
+{
+    const size_t payloadStart = P1P2::HEADER_SIZE;                // 3
+    const size_t payloadLen   = buffer.size() - payloadStart - 1; // without the CRC
+    payload.clear();
+
+    switch (packetType) {
+        case PacketType::POLL_AUX: // 0x30: preset 0x01 + our slot index
+            payload.assign(14, 0x00);
+            payload[0] = 0x01;
+            payload[1] = static_cast<uint8_t>(_address - Address::AUX_FIRST);
+            return true;
+
+        case PacketType::UNKNOWN_31: { // 0x31: identity + date/tick echoed from the request
+            if (payloadLen < 12) {
+                ESP_LOGW(TAG, "0x31 payload too short (%u)", static_cast<unsigned>(payloadLen));
+                return false;
+            }
+            payload = { 0x00, 0x00, 0x00, 0x01, 0x00, 0x00 }; // identity bytes as F1
+            payload.insert(payload.end(),
+                           buffer.begin() + payloadStart + 6,
+                           buffer.begin() + payloadStart + 12);
+            return true;
+        }
+
+        case PacketType::UNKNOWN_32: // 0x32: 16 bytes, all zero (like F1)
+            payload.assign(16, 0x00);
+            return true;
+
+        case PacketType::OPERATION_CONTROL: // 0x38
+        case PacketType::OUTDOOR_UNIT_NAME: // 0x35
+        case PacketType::INDOOR_UNIT_NAME:  // 0x36
+        case PacketType::COUNTER_ALARM:     // 0x39
+        case PacketType::UNKNOWN_3A:        // 0x3A
+        case PacketType::UNKNOWN_3B:        // 0x3B
+        case PacketType::UNKNOWN_3C:        // 0x3C
+            payload.assign(payloadLen, 0xFF); // "no data", like F0
+            return true;
+
+        case PacketType::UNKNOWN_3E: // sub-indexed tables: echo the sub-index, rest 0xFF
+            payload.assign(payloadLen, 0xFF);
+            if (payloadLen > 0) {
+                payload[0] = buffer[payloadStart];
+            }
+            return true;
 
         default:
-            ESP_LOGW(TAG, "Message sent to our device type %d - not registered", packetType);
+            ESP_LOGW(TAG, "Auxiliary type 0x%02X not answered", packetType);
+            return false;
     }
 }
 
@@ -353,23 +509,33 @@ void DriverDaikin::onDedicatedPacketReceived(const std::vector<uint8_t>& buffer)
 //////////////////////////////////////////////////////////////////////////////////////////////////////////
 void DriverDaikin::sendAcknowledge(uint8_t packetType)
 {
-    std::vector<uint8_t> res = {Direction::RESPONSE, Address::ESP32_CONTROLLER, packetType, 0xFF};
+    if (_address == ADDRESS_UNKNOWN) {
+        ESP_LOGW(TAG, "Cannot acknowledge: auxiliary address not yet discovered");
+        return;
+    }
+    std::vector<uint8_t> res = {Direction::RESPONSE, _address, packetType, 0xFF};
     uint8_t crc = computeCRC( res );
     res.back() = crc;
+    ESP_LOGD(TAG, "TX %s", bytesToHex(res).c_str());
     _hbs->sendBytes( res );
 }
 
 void DriverDaikin::sendResponse(uint8_t packetType, const std::vector<uint8_t>& datas)
 {
+    if (_address == ADDRESS_UNKNOWN) {
+        ESP_LOGW(TAG, "Cannot respond: auxiliary address not yet discovered");
+        return;
+    }
     std::vector<uint8_t> res;
     res.reserve(3 + datas.size() +1 );
-    std::vector<uint8_t> header =  { Direction::RESPONSE, Address::ESP32_CONTROLLER, packetType };
+    std::vector<uint8_t> header =  { Direction::RESPONSE, _address, packetType };
     res.insert(res.end(), header.begin(), header.end());
     res.insert(res.end(), datas.begin(), datas.end());
     res.push_back(0xFF);
 
     uint8_t crc = computeCRC( res );
     res.back() = crc;
+    ESP_LOGD(TAG, "TX %s", bytesToHex(res).c_str());
     _hbs->sendBytes( res );
 
 }
@@ -378,36 +544,24 @@ void DriverDaikin::sendResponse(uint8_t packetType, const std::vector<uint8_t>& 
 ///////////////////// Setters  /////////////////////
 // TODEL the implementation should send to the device only 
 // feedback on variables is done by the device itself, not by members 
+// (no member stores the requested value: it is read back from the bus)
 
 void DriverDaikin::setSetpointTemperature(float temp)
 {
     ESP_LOGD(TAG, "Setpoint temperature: %f", temp);
-    _setpointTemperature = temp ;
 }
 
 void DriverDaikin::setMode(const std::string& mode)
 {
     ESP_LOGD(TAG, "Turning Heat Pump Mode to %s", mode.c_str());
-    if (mode == "heat"){
-        _mode = true;
-    } else if (mode == "off") {
-        _mode = false;
-    }   
 }
 
 void DriverDaikin::setDhwSetpointTemperature(float temp)
 {
     ESP_LOGD(TAG, "DHW Setpoint temperature: %f", temp);
-    _setpointTemperature = temp ;
 }
 
 void DriverDaikin::setDhwMode(const std::string& mode)
 {
     ESP_LOGD(TAG, "Turning DHW Mode to %s", mode.c_str());
-    if (mode == "heat"){
-        _mode = true;
-    } else if (mode == "off") {
-        _mode = false;
-    }
-    
 }

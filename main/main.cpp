@@ -24,7 +24,7 @@ Main::Main()
 {
     // Setting the log level for each module
     esp_log_level_set("MainApp", ESP_LOG_VERBOSE);  // Put verbose to check available stack
-    esp_log_level_set("MqttClient", ESP_LOG_DEBUG);
+    esp_log_level_set("MqttClient", ESP_LOG_INFO);
     esp_log_level_set("DriverHomebus", ESP_LOG_VERBOSE);
     esp_log_level_set("DriverDaikin", ESP_LOG_VERBOSE);
     esp_log_level_set("DriverAhd", ESP_LOG_INFO);
