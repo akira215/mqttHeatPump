@@ -158,9 +158,20 @@ inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
       "current_temperature_topic": ")json" CONFIG_TOPIC_BASE R"json(dhw_current/temperature",
       "temperature_state_topic": ")json" CONFIG_TOPIC_BASE R"json(dhw_setpoint/state",
       "temperature_command_topic": ")json" CONFIG_TOPIC_BASE R"json(dhw_setpoint/set",
+      "json_attributes_topic": ")json" CONFIG_TOPIC_BASE R"json(dhw_setpoint/info",
       "mode_state_topic": ")json" CONFIG_TOPIC_BASE R"json(dhw_mode/state",
       "mode_command_topic": ")json" CONFIG_TOPIC_BASE R"json(dhw_mode/set",
       "modes": ["off", "heat"]
+    },
+    "dhw_setpoint": {
+      "platform": "sensor",
+      "name": "DHW Setpoint",
+      "unique_id": "heat_pump_01_dhw_setpoint",
+      "state_topic": ")json" CONFIG_TOPIC_BASE R"json(dhw_setpoint/state",
+      "device_class": "temperature",
+      "unit_of_measurement": "°C",
+      "state_class": "measurement",
+      "suggested_display_precision": 1
     },
     "upstair": {
       "platform": "climate",

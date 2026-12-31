@@ -161,6 +161,7 @@ public:
             ScopedLock lock(mutex);
             return item->getValue();
         }
+        return std::string();   // invalid key -> empty value
     }
 
     // Force the publication of every populated value (e.g. after an MQTT reconnect)

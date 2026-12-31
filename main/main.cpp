@@ -5,6 +5,7 @@
 
 #include "config_json.h"
 
+#include <format>
 #include <time.h>
 #include <sys/time.h>
 #include "esp_netif_sntp.h"
@@ -180,8 +181,24 @@ void Main::onMqttData(int msg_id, const std::string& topic, const std::string& d
         if(_daikin) 
             _daikin->setMode(data);
     } else if (topic == (CONFIG_TOPIC_BASE "dhw_setpoint/set") ) {
+        // The DHW setpoint is a scheduled item on the heat pump: an auxiliary
+        // controller cannot write it (no writable 0x36 / 0x35 parameter has been
+        // identified, setDhwSetpointTemperature() is a log-only stub), so the
+        // command is deliberately ignored to avoid disturbing the pump schedule.
         //if(_daikin)
         //    _daikin->setDhwSetpointTemperature(std::stof(data));
+        ESP_LOGW(TAG, "DHW setpoint is read-only (scheduled on the pump) - \"%s\" ignored", data.c_str());
+
+        static uint32_t rejected = 0;
+        // 1) re-submit the real setpoint read from the pump (40 00 13)
+        _mqtt->sendData(std::string(CONFIG_TOPIC_BASE) + "dhw_setpoint/state",
+                        _deviceDatas.getByKey(DataKey::dhwSetpointTmperature), 0, 0);
+        // 2) a changing attribute -> Home Assistant writes a new state
+        //    (state_changed) so the dashboard re-renders with the real setpoint
+        //    instead of keeping the value the user just dragged
+        _mqtt->sendData(std::string(CONFIG_TOPIC_BASE) + "dhw_setpoint/info",
+                        std::format(R"({{"setpoint_locked":true,"rejected_value":"{}","rejected_count":{}}})",
+                                    data, ++rejected), 0, 0);
     } else if (topic == (CONFIG_TOPIC_BASE "dhw_mode/set") ) {
         if(_daikin)
             _daikin->setDhwMode(data);
