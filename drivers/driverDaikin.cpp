@@ -273,30 +273,32 @@ void DriverDaikin::onDataReceived(const std::vector<uint8_t>& buffer)
 // Packet type 10
 void DriverDaikin::onOperatingPacketReceived(const std::vector<uint8_t>& buffer, bool isResponse)
 {
-    if (buffer.size() < (OperatingPacket::DHW_MODE  + 1)){
+
+    if (isResponse) // Response packet 40 00 10
+    {
+        if (buffer.size() < (OperatingPacket::DHW_MODE  + 1)){
             ESP_LOGW(TAG, "Request Packet type 10 length is %d < required %d. All packet is ignored", 
                         buffer.size(), (OperatingPacket::DHW_MODE  + 1));
             return;
-    }
-
-    // Sometimes it is response (packet 40 00 10) sometimes request (00 00 10)
-    _pDatas->setByKey(DataKey::heatingOn, 
+        }
+        
+        _pDatas->setByKey(DataKey::heatingOn, 
                         getBit(byteFromPosition(buffer, OperatingPacket::CONTROL_MODE ), 0) ? "heat" : "off");
     
-    _pDatas->setByKey(DataKey::dhwOn, 
+        _pDatas->setByKey(DataKey::dhwOn, 
                         getBit(byteFromPosition(buffer, OperatingPacket::DHW_POWER_STATUS ), 0) ? "heat" : "off");
-    
-    if (isResponse) // Response packet 40 00 10
-    {
+
         ActuatorsStatus actuators =  std::bit_cast<ActuatorsStatus>(
                                 byteFromPosition(buffer, OperatingPacket::ACTUATORS));
-        _pDatas->setByKey(DataKey::compressor,      actuators.compressor);
-        _pDatas->setByKey(DataKey::circulator,      actuators.circulator);
-        _pDatas->setByKey(DataKey::backupHeater1,   actuators.backup1);
-        _pDatas->setByKey(DataKey::backupHeater2,   actuators.backup2);
+        // bit-fields are uint8_t: cast to bool, else setByKey() picks the
+        // (empty) IData::setValue(const int&) stub through integral promotion
+        _pDatas->setByKey(DataKey::compressor,      static_cast<bool>(actuators.compressor));
+        _pDatas->setByKey(DataKey::circulator,      static_cast<bool>(actuators.circulator));
+        _pDatas->setByKey(DataKey::backupHeater1,   static_cast<bool>(actuators.backup1));
+        _pDatas->setByKey(DataKey::backupHeater2,   static_cast<bool>(actuators.backup2));
 
     } else { // Request packet 00 00 10
-
+        // Nothing to do, we already read what is interesting on response packet
     }
     
 }
@@ -328,15 +330,8 @@ void DriverDaikin::onTemperaturePacketReceived(const std::vector<uint8_t>& buffe
         _pDatas->setByKey(DataKey::roomTemperature, 
                         fixedPointToFloat(buffer, TemperaturePacket::ROOM_TEMP_OFFSET));
 
-
     } else { // Request packet 00 00 11
-        if (buffer.size() < (TemperaturePacket::REQ_ROOM_TEMP_OFFSET + 2)){
-            ESP_LOGW(TAG, "Request Packet type 11 length is %d < required %d. All packet is ignored", 
-                        buffer.size(), (TemperaturePacket::REQ_ROOM_TEMP_OFFSET + 2));
-            return;
-        }
-        _pDatas->setByKey(DataKey::roomTemperature, 
-                        fixedPointToFloat(buffer, TemperaturePacket::REQ_ROOM_TEMP_OFFSET));
+       // Nothing to do, we already read what is interesting on response packet
     }
 }
 

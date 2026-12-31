@@ -129,6 +129,8 @@ void Main::onMqttConnection(bool connected, int res)
 {
     if (connected) {
 
+        static bool firstConnection = true; // one-shot per boot
+
         _hbs->start();
 
         ESP_LOGI(TAG, "MQTT Connected. Session present: %d", res);
@@ -147,13 +149,20 @@ void Main::onMqttConnection(bool connected, int res)
         _mqtt->enqueueData(std::string(CONFIG_TOPIC_BASE) + "status/ipv6", 
                     _thread->getIpv6(), 2, 1);
 
-
         _mqtt->subscribeTopic(CONFIG_TOPIC_BASE "setpoint/set" , 2);
         _mqtt->subscribeTopic(CONFIG_TOPIC_BASE "mode/set" , 2);
         _mqtt->subscribeTopic(CONFIG_TOPIC_BASE "dhw_setpoint/set" , 2);
         _mqtt->subscribeTopic(CONFIG_TOPIC_BASE "dhw_mode/set" , 2);
-        
-        _daikin->defaultState(); // Publish a default state at startup
+
+        if (firstConnection) {
+            // Seed the initial state before Homebus RX starts, so the broker and
+            // Home Assistant get a state to work with at wake up
+            _daikin->defaultState();
+            firstConnection = false;
+        } else {
+            // Reconnect: republish the current values (no default reset)
+            _deviceDatas.forceReportAll();
+        }
 
     } else {
         ESP_LOGW(TAG, "MQTT Disconnected. Error type: %d", res);

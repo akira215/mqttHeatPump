@@ -90,6 +90,7 @@ inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(flowrate/flow",
       "device_class": "volume_flow_rate",
       "unit_of_measurement": "L/min",
+      "suggested_display_precision": 1,
       "state_class": "measurement"
     },
     "compressor": {
@@ -220,6 +221,7 @@ inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(upstair/flowrate/flow",
       "device_class": "volume_flow_rate",
       "unit_of_measurement": "L/min",
+      "suggested_display_precision": 1,
       "state_class": "measurement"
     },
     "ipv6": {

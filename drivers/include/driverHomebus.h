@@ -16,7 +16,9 @@
 #pragma once
 
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 
+#include <atomic>
 #include <functional>
 #include <vector>
 #include <string>
@@ -65,6 +67,15 @@ class DriverHomebus final
     static constexpr size_t DECODE_BUFFER_SIZE = 32;
     static constexpr size_t RX_BUFFER_SYMBOLS =  DECODE_BUFFER_SIZE * 11;
 
+    // Number of RX buffers in the pool (owned either by the RMT ISR or by the rx task)
+    static constexpr size_t RX_BUFFER_COUNT = 4;
+
+    // A completed reception: buffer holding the symbols + how many of them are valid
+    struct RxFrame {
+        rmt_symbol_word_t* symbols;
+        size_t             numSymbols;
+    };
+
 
     static constexpr rmt_symbol_word_t hbs_bit0 = {
        .duration0   = HOMEBUS_HALF_BIT_DURATION,
@@ -85,13 +96,14 @@ class DriverHomebus final
     rmt_encoder_handle_t    _txEncoder {nullptr};
     gpio_num_t              _enable {static_cast<gpio_num_t>(CONFIG_HBS_RST)};
 
-    rmt_symbol_word_t*      _rxBuffers[2];   // Double buffer for pingpong operation
+    rmt_symbol_word_t*      _rxBuffers[RX_BUFFER_COUNT] {};  // Buffer pool (buffer in use or free)
     uint32_t                _rxBufferSize;
+    bool                    _rxEnabled {false};               // RMT RX channel enabled (rmt_enable done)
 
-    volatile uint8_t        _writeIdx;      // Buffer currently receiving data
-    volatile uint8_t        _readIdx;       // Buffer ready for processing (0xFF if none)
-    volatile uint32_t       _nSymbols;
-    volatile bool           _overflow;
+    QueueHandle_t           _rxFreeQueue {nullptr};   // Buffers free for the ISR to arm a new receive
+    QueueHandle_t           _rxDoneQueue {nullptr};   // Completed frames waiting for the rx task
+    std::atomic<bool>       _rxArmed {false};         // A reception is armed on the RMT hardware
+    std::atomic<uint32_t>   _rxOverflowCount {0};     // Frames dropped (no free buffer / no queue slot)
 
     rmt_receive_config_t    _rxCfg {};
     

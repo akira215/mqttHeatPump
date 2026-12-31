@@ -29,44 +29,50 @@ bool IRAM_ATTR DriverHomebus::rxRmtIsr(rmt_channel_handle_t channel,
                                                 void *user_data)
 {
     DriverHomebus* instance = (DriverHomebus*)user_data;
+    BaseType_t woken = pdFALSE;
     //ESP_LOGV(TAG, "Interrupt");
 
     if (edata->num_symbols > 0) {
         if (edata->num_symbols <= instance->_rxBufferSize) {
-            // Mark current write buffer as ready for reading
-            instance->_readIdx = instance->_writeIdx;
-            instance->_nSymbols = edata->num_symbols;
-            // Swap to other buffer for next receive
-            instance->_writeIdx ^= 1;
+            // Hand the completed buffer over to the rx task
+            RxFrame done{ edata->received_symbols, edata->num_symbols };
+            if (xQueueSendFromISR(instance->_rxDoneQueue, &done, &woken) != pdTRUE) {
+                // Ready queue full: the rx task is behind, this frame is lost
+                instance->_rxOverflowCount.fetch_add(1, std::memory_order_relaxed);
+            }
         } else {
-            instance->_overflow = true;
+            instance->_rxOverflowCount.fetch_add(1, std::memory_order_relaxed);
         }
     }
 
-    // Immediately restart reception on the next buffer (ISR-safe in ESP-IDF 5.x)
-    rmt_receive(instance->_rx, instance->_rxBuffers[ instance->_writeIdx],
-                  instance->_rxBufferSize * sizeof(rmt_symbol_word_t), &instance->_rxCfg);
+    // Immediately restart reception on a free buffer (ISR-safe in ESP-IDF 5.x/6.x)
+    RxFrame next{};
+    if (xQueueReceiveFromISR(instance->_rxFreeQueue, &next, &woken) == pdTRUE) {
+        rmt_receive(instance->_rx, next.symbols,
+                    instance->_rxBufferSize * sizeof(rmt_symbol_word_t), &instance->_rxCfg);
+        instance->_rxArmed.store(true, std::memory_order_release);
+    } else {
+        // No free buffer: reception stays stopped, the rx task will re-arm it
+        instance->_rxArmed.store(false, std::memory_order_release);
+        instance->_rxOverflowCount.fetch_add(1, std::memory_order_relaxed);
+    }
 
-    return false;  // No high priority task woken
+    return woken == pdTRUE;  // Tell the driver to yield to the rx task
 }
 
 DriverHomebus::DriverHomebus()
 {
     
     // Allocate RX buffers
-    for (int i = 0; i < 2; i++) {
+    for (size_t i = 0; i < RX_BUFFER_COUNT; i++) {
         _rxBuffers[i] = (rmt_symbol_word_t *)heap_caps_calloc(
                             RX_BUFFER_SYMBOLS, sizeof(rmt_symbol_word_t), MALLOC_CAP_8BIT);
         if (_rxBuffers[i] == nullptr) {
-            ESP_LOGE(TAG, "Failed to allocate RX buffer %d", i);
+            ESP_LOGE(TAG, "Failed to allocate RX buffer %zu", i);
             return;
         }
     }
     _rxBufferSize = RX_BUFFER_SYMBOLS;
-    _writeIdx = 0;
-    _readIdx = 0xFF;  // No data ready
-    _overflow = false;
-    _nSymbols = 0;
     
     
     // Initialize RMT TX Channel for sending P1/P2 frames
@@ -141,6 +147,7 @@ DriverHomebus::DriverHomebus()
         ESP_LOGE(TAG, "Failed to enable RX channel: %s", esp_err_to_name(err));
         return;
     }
+    _rxEnabled = true;
 
     err = rmt_enable(_tx);
     if (err != ESP_OK)
@@ -180,7 +187,10 @@ DriverHomebus::~DriverHomebus()
         _tx = nullptr;
     }
     if (_rx) {
-        rmt_disable(_rx);
+        if (_rxEnabled) {
+            rmt_disable(_rx);
+            _rxEnabled = false;
+        }
         rmt_del_channel(_rx);
         _rx = nullptr;
     }
@@ -260,9 +270,43 @@ void DriverHomebus::sendBytes(const std::vector<uint8_t>& datas)
 void DriverHomebus::start()
 {
     // If already started do nothing
-    if (_rxTaskHandle != nullptr) 
+    if (_rxTaskHandle != nullptr)
         return;
 
+    // Queues for the buffer pool handoff (RMT ISR <-> rx task)
+    if (_rxFreeQueue == nullptr) {
+        _rxFreeQueue = xQueueCreate(RX_BUFFER_COUNT, sizeof(RxFrame));
+    }
+    if (_rxDoneQueue == nullptr) {
+        _rxDoneQueue = xQueueCreate(RX_BUFFER_COUNT, sizeof(RxFrame));
+    }
+    if ((_rxFreeQueue == nullptr) || (_rxDoneQueue == nullptr)) {
+        ESP_LOGE(TAG, "Failed to create RX queues");
+        return;
+    }
+
+    // The RX channel may have been disabled by stop(), re-enable it if needed
+    if (!_rxEnabled) {
+        esp_err_t err = rmt_enable(_rx);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "Failed to enable RX channel: %s", esp_err_to_name(err));
+            return;
+        }
+        _rxEnabled = true;
+    }
+
+    // Put every buffer in the pool, then arm the first reception on one of them
+    _rxOverflowCount.store(0);
+    for (size_t i = 0; i < RX_BUFFER_COUNT; i++) {
+        RxFrame frame{ _rxBuffers[i], 0 };
+        xQueueSend(_rxFreeQueue, &frame, 0);
+    }
+
+    RxFrame first{};
+    if (xQueueReceive(_rxFreeQueue, &first, 0) != pdTRUE) {
+        ESP_LOGE(TAG, "No RX buffer available to arm the reception");
+        return;
+    }
 
     // Set RST pin to low
     gpio_set_level(_enable, 0);
@@ -271,14 +315,16 @@ void DriverHomebus::start()
     _rxCfg.signal_range_max_ns = (HOMEBUS_BIT_DURATION * 12) * 1000000000ULL / HOMEBUS_RMT_RESOLUTION_HZ;
 
     esp_err_t err = rmt_receive(_rx,
-                                _rxBuffers[_writeIdx],
+                                first.symbols,
                                 _rxBufferSize * sizeof(rmt_symbol_word_t),
                                 &_rxCfg);
-                               
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Failed to start RMT receive: %s", esp_err_to_name(err));
+        xQueueSend(_rxFreeQueue, &first, 0);  // give the buffer back to the pool
+        return;
     }
-   
+    _rxArmed.store(true, std::memory_order_release);
+
     // Clear screen and home cursor once at startup
     //printf("\e[2J\e[H");
 
@@ -288,16 +334,30 @@ void DriverHomebus::start()
 
 void DriverHomebus::stop()
 {
-   
+    // Stop the RMT reception first so the ISR cannot touch the task/queues anymore
+    if (_rxEnabled && (_rx != nullptr)) {
+        rmt_disable(_rx);
+        _rxEnabled = false;
+    }
+    _rxArmed.store(false, std::memory_order_release);
+
     // Delete the task using its handle
     if (_rxTaskHandle != nullptr) {
         vTaskDelete(_rxTaskHandle);
         _rxTaskHandle = nullptr; // Prevent using an invalid handle
     }
 
-     // Set RST pin to high
-    gpio_set_level(_enable, 1);
+    if (_rxFreeQueue != nullptr) {
+        vQueueDelete(_rxFreeQueue);
+        _rxFreeQueue = nullptr;
+    }
+    if (_rxDoneQueue != nullptr) {
+        vQueueDelete(_rxDoneQueue);
+        _rxDoneQueue = nullptr;
+    }
 
+    // Set RST pin to high
+    gpio_set_level(_enable, 1);
 
     ESP_LOGI(TAG, "Rx stopped");
 }
@@ -306,46 +366,57 @@ void DriverHomebus::stop()
 void DriverHomebus::rxTask(void *pvParameters)
 {
     DriverHomebus* instance = static_cast<DriverHomebus*>(pvParameters);
+    RxFrame frame{};
 
     while (1) {
-        if (instance->_overflow){
-            ESP_LOGW(TAG, "RX buffer overflow");
-            instance->_overflow = false;
-        } else {
+        // Block until the ISR hands over a completed frame (no polling, no delay)
+        if (xQueueReceive(instance->_rxDoneQueue, &frame, portMAX_DELAY) != pdTRUE) {
+            continue;
+        }
 
-            // Check if a buffer is ready for processing
-            uint8_t currentIdx = instance->_readIdx;
-            if (currentIdx != 0xFF) {
-                
-                // Capture state and mark as processed
-                // Note: Reception already restarted in ISR callback on the other buffer
-                size_t size = instance->_nSymbols;
-                instance->_readIdx = 0xFF;
-                instance->_nSymbols = 0;
+        // Decode the raw symbols of the completed buffer
+        std::vector<uint8_t> data = decodeRmtData(frame.symbols, frame.numSymbols);
 
-                // Process received data from the completed buffer
-                std::vector<uint8_t> data = decodeRmtData(instance->_rxBuffers[currentIdx], size);
+        // Give the buffer back to the pool BEFORE the (potentially slow) callback / logging,
+        // so the ISR always has a buffer available to arm the next reception
+        xQueueSend(instance->_rxFreeQueue, &frame, 0);
 
-                // Filter for potential noise/invalid packets. We need at least the header present
-                if (data.size() >= 3) {
-                    // printPacket(data);
-                    
-                    // Pass buffer up stack
-                    if (instance->_callback) {
-                        instance->_callback(data);
-                    }
-        
+        // Recovery: the ISR could not re-arm because no buffer was free at that time
+        if (!instance->_rxArmed.load(std::memory_order_acquire)) {
+            RxFrame next{};
+            if (xQueueReceive(instance->_rxFreeQueue, &next, 0) == pdTRUE) {
+                esp_err_t err = rmt_receive(instance->_rx, next.symbols,
+                                            instance->_rxBufferSize * sizeof(rmt_symbol_word_t),
+                                            &instance->_rxCfg);
+                if (err == ESP_OK) {
+                    instance->_rxArmed.store(true, std::memory_order_release);
+                } else {
+                    xQueueSend(instance->_rxFreeQueue, &next, 0);
+                    ESP_LOGE(TAG, "Failed to re-arm RMT receive: %s", esp_err_to_name(err));
                 }
             }
         }
-        //vTaskDelay(pdMS_TO_TICKS(10));
-        vTaskDelay(pdMS_TO_TICKS(100));
+
+        // Filter for potential noise/invalid packets. We need at least the header present
+        if (data.size() >= 3) {
+            // printPacket(data);
+
+            // Pass buffer up stack
+            if (instance->_callback) {
+                instance->_callback(data);
+            }
+        }
+
+        // Report the frames lost since the last iteration (logged here, never from the ISR)
+        uint32_t dropped = instance->_rxOverflowCount.exchange(0, std::memory_order_relaxed);
+        if (dropped > 0) {
+            ESP_LOGW(TAG, "RX frames dropped: %lu", static_cast<unsigned long>(dropped));
+        }
     }
 
     // Should never reach
     vTaskDelete(NULL);
 }
-
 
 //static
 std::vector<uint8_t> DriverHomebus::decodeRmtData(rmt_symbol_word_t *symbols, size_t num_symbols)
@@ -362,16 +433,8 @@ std::vector<uint8_t> DriverHomebus::decodeRmtData(rmt_symbol_word_t *symbols, si
         uint16_t decoded_byte = 0;
         size_t bit_pos = 0;
         while (sampling_time < (HOMEBUS_BIT_DURATION * (11))) {
-            if (symbol_index > num_symbols) {
-                ESP_LOGE(TAG, "Invalid symbol index %lu > %lu", symbol_index, num_symbols);
-                ESP_LOGE(TAG, "byte_pos = %lu, bit_pos = %lu, accumulator = %lu", result.size(), bit_pos, accumulator);
-
-                return  result;
-            }
-
-            rmt_symbol_word_t *symbol = &symbols[symbol_index];
-
-            if ((symbol_index <= num_symbols)) {
+            if (symbol_index < num_symbols) {
+                rmt_symbol_word_t *symbol = &symbols[symbol_index];
 
                 if (symbol->duration0 > (HOMEBUS_BIT_DURATION * (11))) {
                     ESP_LOGE(TAG, "Invalid symbol duration0: %lu > %lu", symbol->duration0, (HOMEBUS_BIT_DURATION * (11)));
@@ -390,10 +453,16 @@ std::vector<uint8_t> DriverHomebus::decodeRmtData(rmt_symbol_word_t *symbols, si
                 }
 
                 accumulator += symbol->duration1;
-            }
-            // Pad out accumulator if we've timed out
-            if ((symbol_index == num_symbols) || (symbol->duration1 == 0)) {
+                // The last symbol of a reception is marked by duration1 == 0 (end of frame):
+                // pad out the rest of the byte with idle (high) bits
+                if (symbol->duration1 == 0) {
                     accumulator += HOMEBUS_BIT_DURATION * 11;
+                }
+                symbol_index++;
+            } else {
+                // Out of symbols in the middle of a byte: the line went idle, pad with high bits
+                // (replaces the former out-of-bounds read of symbols[num_symbols])
+                accumulator += HOMEBUS_BIT_DURATION * 11;
             }
 
             while ((sampling_time < accumulator) && (bit_pos < 11)) {
@@ -401,8 +470,6 @@ std::vector<uint8_t> DriverHomebus::decodeRmtData(rmt_symbol_word_t *symbols, si
                     decoded_byte = (decoded_byte >> 1) | (1 << 10);
                     bit_pos++;
             }
-
-            symbol_index++;
         } //while (sampling_time < (HOMEBUS_BIT_DURATION * (11)))
 
         /* Check framing and parity */
@@ -416,8 +483,8 @@ std::vector<uint8_t> DriverHomebus::decodeRmtData(rmt_symbol_word_t *symbols, si
             ESP_LOGE(TAG, "Bad Stop framing, %lu (byte:0x%03x, idx=%u, len=%u)", accumulator, decoded_byte, symbol_index, result.size());
             printPacket(result);
 
-            for(int i = 0; i < 18; i++)
-                ESP_LOGE(TAG, "  symbol[%u](dur0=%u, dur1=%u)", i, symbols[i].duration0, symbols[i].duration1);
+            for(size_t i = 0; (i < 18) && (i < num_symbols); i++)
+                ESP_LOGE(TAG, "  symbol[%u](dur0=%u, dur1=%u)", (unsigned)i, symbols[i].duration0, symbols[i].duration1);
     
             result.clear();
             return result;
@@ -428,15 +495,15 @@ std::vector<uint8_t> DriverHomebus::decodeRmtData(rmt_symbol_word_t *symbols, si
             return result;
         }
 
-        decoded_byte >>= 1;
-        //result.push_back(static_cast<uint8_t>(decoded_byte & 0xFF));
-        result.push_back(static_cast<uint8_t>(decoded_byte));
-
-        if (result.size() > DECODE_BUFFER_SIZE) {
-            ESP_LOGE(TAG, "Over max length: %lu > %lu", result.size(), DECODE_BUFFER_SIZE);
+        if (result.size() >= DECODE_BUFFER_SIZE) {
+            ESP_LOGE(TAG, "Over max length: %lu >= %lu", result.size(), DECODE_BUFFER_SIZE);
             result.clear();
             return result;
         }
+
+        decoded_byte >>= 1;
+        //result.push_back(static_cast<uint8_t>(decoded_byte & 0xFF));
+        result.push_back(static_cast<uint8_t>(decoded_byte));
     } // while (symbol_index < symbol_num)
 
     return result;

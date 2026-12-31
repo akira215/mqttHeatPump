@@ -21,6 +21,7 @@
 
 #include "data.h"
 #include <array>
+#include <type_traits>
 
 
 // Define your keys as sequential integers starting at 0
@@ -139,6 +140,13 @@ public:
     // Direct helper to update a value by enum key
     template <typename T>
     void setByKey(DataKey key, const T& val) {
+        // Guard against the silent overload trap: any type that is not one of the
+        // IData overloads (e.g. a uint8_t bit-field, which promotes to int) selects
+        // an empty IData::setValue() stub and the write is lost
+        using U = std::decay_t<T>;
+        static_assert(is_allowed_data_type<U> || std::is_same_v<U, const char*> ||
+                      std::is_same_v<U, char*>,   // string literal: T deduced as char[N]
+                      "DeviceDatas::setByKey supports only bool, int, float, std::string or const char*");
         if (IData* item = get(key)) {
         
             ScopedLock lock(mutex);
@@ -152,6 +160,14 @@ public:
 
             ScopedLock lock(mutex);
             return item->getValue();
+        }
+    }
+
+    // Force the publication of every populated value (e.g. after an MQTT reconnect)
+    void forceReportAll() {
+        ScopedLock lock(mutex);
+        for (size_t i = 0; i < kCount; ++i) {
+            registry[i]->forceReport();
         }
     }
 

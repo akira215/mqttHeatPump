@@ -37,6 +37,8 @@ public:
     // State & formatting accessible without knowing T
     virtual void clear() = 0;
     virtual bool isReportable() = 0;
+    // Mark the current value to be published again (no value change, no timer reset)
+    virtual void forceReport() = 0;
     virtual std::string getValue(const std::string& emptyFallback = "") = 0;
     virtual std::string getTopic() const = 0;
     virtual int getQos() const = 0;
@@ -103,6 +105,14 @@ public:
             _reportable = true;
 
         return _reportable; 
+    }
+
+    // Mark the current value for publication again without touching _value,
+    // _isEmpty or the heartbeat timer (used when the MQTT link comes back)
+    void forceReport() override {
+        if (!_isEmpty) {
+            _reportable = true;
+        }
     }
 
     void setValue(const T& v) override {

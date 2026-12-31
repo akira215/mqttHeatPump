@@ -26,6 +26,13 @@ CONFIG_MQTT_LAST_WILL_TOPIC="HeatPump/status/online""
 CONFIG_MQTT_LAST_WILL_MSG="offline"
 
 #
+# RMT
+#
+# rmt_receive() is called from the RX done ISR (Homebus RX), it must be in IRAM
+# so that it keeps working when the flash cache is disabled (NVS write, OTA)
+CONFIG_RMT_RECV_FUNC_IN_IRAM=y
+
+#
 # Partition Table
 #
 CONFIG_PARTITION_TABLE_CUSTOM=y
