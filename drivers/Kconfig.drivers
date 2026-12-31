@@ -10,6 +10,16 @@ menu "Daikin driver configuration"
         default y
         help
             This will help to debug to adjust P1P2 protocol in case of inconsistency
+
+    config ADDRESS_PROBE_CYCLES
+        int "Address probe cycles before taking 0xFF"
+        range 1 100
+        default 2
+        help
+            Number of `00 FF 30` broadcast polls seen without any `40 FF 30` answer
+            before the driver takes the broadcast address 0xFF as its own
+            auxiliary controller address. The first poll only arms the check, so
+            the confirm log fires on the (cycles + 1)th poll.
 endmenu
 
 menu "AHD20 driver configuration"

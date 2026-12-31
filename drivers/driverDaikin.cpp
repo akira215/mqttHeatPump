@@ -172,12 +172,12 @@ void DriverDaikin::onDataReceived(const std::vector<uint8_t>& buffer)
         // `00 FF 3x`: the master addresses "any auxiliary controller" - the
         // enrollment dialog (`00 FF 30` answered -> master sends `00 FF 31`, ...)
         // and the broadcast enumeration. `00 FF 30` also drives the FF check.
-        if (_address == ADDRESS_UNKNOWN) {
+        if (_address == Address::UNKNOWN) {
             detectAvailableAddress(buffer); // counts the `00 FF 30` cycles
         }
         onBroadcastRequest(buffer);
         return;
-    } else if (_address == ADDRESS_UNKNOWN) {
+    } else if (_address == Address::UNKNOWN) {
         // Still checking whether 0xFF is free: watch for a `40 FF 30` answer.
         // (Our own `40 FF 3x` echo only exists once _address is set -> never here.)
         detectAvailableAddress(buffer);
@@ -303,13 +303,15 @@ void DriverDaikin::onSoftTargetFlowPacketReceived(const std::vector<uint8_t>& bu
 
 // Our address is the broadcast address 0xFF, but only if nobody uses it: the
 // master polls the broadcast once per cycle with `00 FF 30`, and an auxiliary
-// controller using FF would answer `40 FF 30`. After ADDRESS_PROBE_CYCLES
-// complete cycles with no answer, FF becomes our address; a single `40 FF 30`
-// marks it as taken and we stay silent.
-// One shot: runs while _address == 0x00, never again once FF is confirmed.
+// controller using FF would answer `40 FF 30`. After CONFIG_ADDRESS_PROBE_CYCLES
+// (Kconfig, "Daikin driver configuration", default 2) complete cycles with no
+// answer, FF becomes our address; a single `40 FF 30` marks it as taken and we
+// stay silent.
+// One shot: runs while _address is Address::UNKNOWN, never again once FF is
+// confirmed.
 void DriverDaikin::detectAvailableAddress(const std::vector<uint8_t>& buffer)
 {
-    if (_address != ADDRESS_UNKNOWN || buffer.size() < P1P2::HEADER_SIZE) {
+    if (_address != Address::UNKNOWN || buffer.size() < P1P2::HEADER_SIZE) {
         return; // already confirmed / malformed frame
     }
     if (buffer[1] != Address::DEVICE_ADDRESS || buffer[2] != PacketType::POLL_AUX) {
@@ -328,13 +330,13 @@ void DriverDaikin::detectAvailableAddress(const std::vector<uint8_t>& buffer)
     }
 
     // the first poll arms the check, each following poll closes one cycle
-    if (++_cyclesSeen <= ADDRESS_PROBE_CYCLES) {
+    if (++_cyclesSeen <= CONFIG_ADDRESS_PROBE_CYCLES) {
         return;
     }
 
     _address = Address::DEVICE_ADDRESS;
-    ESP_LOGI(TAG, "No answer to `00 FF 30` for %u cycles - our address is 0xFF",
-             static_cast<unsigned>(ADDRESS_PROBE_CYCLES));
+    ESP_LOGI(TAG, "No answer to `00 FF 30` for %d cycles - our address is 0xFF",
+             CONFIG_ADDRESS_PROBE_CYCLES);
 }
 
 // `00 FF 3x` broadcast request: the master addresses "any auxiliary controller".
@@ -352,7 +354,7 @@ void DriverDaikin::detectAvailableAddress(const std::vector<uint8_t>& buffer)
 // ms; our own echo (`40 FF 3x`) is dropped by the router.
 void DriverDaikin::onBroadcastRequest(const std::vector<uint8_t>& buffer)
 {
-    if (_address == ADDRESS_UNKNOWN || buffer.size() < P1P2::HEADER_SIZE + 1) {
+    if (_address == Address::UNKNOWN || buffer.size() < P1P2::HEADER_SIZE + 1) {
         return; // address not confirmed yet / malformed frame
     }
 
@@ -368,7 +370,7 @@ void DriverDaikin::onBroadcastRequest(const std::vector<uint8_t>& buffer)
 
 // Build the answer payload of an auxiliary controller request (`00 FF 3x`),
 // mirroring the real controllers on this bus:
-//   0x30: `01 <identity> 00x12` (identity = AUX_IDENTITY 0x02 -> ...58)
+//   0x30: `01 <identity> 00x12` (identity = AuxController::IDENTITY 0x02 -> ...58)
 //   0x31: `00 00 00 01 00 00` + the request date/tick echoed (F1's identity)
 //   0x32: 16 x 0x00 (like F1)
 //   0x35/36/38/39/3A/3B/3C: all 0xFF, same length as the request (F0 "no data")
@@ -385,7 +387,7 @@ bool DriverDaikin::buildAuxAnswer(uint8_t packetType, const std::vector<uint8_t>
         case PacketType::POLL_AUX: // 0x30: preset 0x01 + our identity byte
             payload.assign(14, 0x00);
             payload[0] = 0x01;
-            payload[1] = AUX_IDENTITY;
+            payload[1] = AuxController::IDENTITY;
             if (_setpointRequest.load(std::memory_order_relaxed) >= 0) {
                 payload[5] = 0x01; // work-list byte 5 = 0x36 -> master sends `00 FF 36`
             }
@@ -395,16 +397,16 @@ bool DriverDaikin::buildAuxAnswer(uint8_t packetType, const std::vector<uint8_t>
             }
             return true;
 
-        case PacketType::INDOOR_UNIT_NAME: { // 0x36: parameter push, param 0x0000 = setpoint
+        case PacketType::INDOOR_UNIT_NAME: { // 0x36: parameter push, WriteParam::SETPOINT = setpoint
             payload.assign(payloadLen, 0xFF); // "no data" like F0, unless a setpoint is pending
             const int32_t pending = _setpointRequest.exchange(-1, std::memory_order_relaxed);
             if (pending >= 0 && payloadLen >= 4) {
-                payload[0] = static_cast<uint8_t>(SETPOINT_PARAM & 0xFF);
-                payload[1] = static_cast<uint8_t>((SETPOINT_PARAM >> 8) & 0xFF);
+                payload[0] = static_cast<uint8_t>(WriteParam::SETPOINT & 0xFF);
+                payload[1] = static_cast<uint8_t>((WriteParam::SETPOINT >> 8) & 0xFF);
                 payload[2] = static_cast<uint8_t>(pending & 0xFF);
                 payload[3] = static_cast<uint8_t>((pending >> 8) & 0xFF);
                 ESP_LOGI(TAG, "Sending setpoint 0x%04X = %ld (%.1f degC) in the 0x36 answer",
-                         SETPOINT_PARAM, static_cast<long>(pending), pending / 10.0f);
+                         WriteParam::SETPOINT, static_cast<long>(pending), pending / 10.0f);
             }
             return true;
         }
@@ -423,15 +425,15 @@ bool DriverDaikin::buildAuxAnswer(uint8_t packetType, const std::vector<uint8_t>
 
             const int32_t mode = _modeRequest.exchange(-1, std::memory_order_relaxed);
             if (mode >= 0) {
-                addSwitch(MODE_PARAM_A, static_cast<uint8_t>(mode)); // 0x0031
-                addSwitch(MODE_PARAM_B, static_cast<uint8_t>(mode)); // 0x002F
+                addSwitch(WriteParam::HEATING_MODE_A, static_cast<uint8_t>(mode)); // 0x0031
+                addSwitch(WriteParam::HEATING_MODE_B, static_cast<uint8_t>(mode)); // 0x002F
                 ESP_LOGI(TAG, "Sending heating mode %s (%ld) in the 0x35 answer",
                          mode ? "heat" : "off", static_cast<long>(mode));
             }
 
             const int32_t dhw = _dhwModeRequest.exchange(-1, std::memory_order_relaxed);
             if (dhw >= 0) {
-                addSwitch(DHW_MODE_PARAM, static_cast<uint8_t>(dhw)); // 0x0040
+                addSwitch(WriteParam::DHW_MODE, static_cast<uint8_t>(dhw)); // 0x0040
                 ESP_LOGI(TAG, "Sending DHW mode %s (%ld) in the 0x35 answer",
                          dhw ? "heat" : "off", static_cast<long>(dhw));
             }
@@ -480,7 +482,7 @@ bool DriverDaikin::buildAuxAnswer(uint8_t packetType, const std::vector<uint8_t>
 //////////////////////////////////////////////////////////////////////////////////////////////////////////
 void DriverDaikin::sendResponse(uint8_t packetType, const std::vector<uint8_t>& datas)
 {
-    if (_address == ADDRESS_UNKNOWN) {
+    if (_address == Address::UNKNOWN) {
         ESP_LOGW(TAG, "Cannot respond: auxiliary address not yet discovered");
         return;
     }
@@ -509,9 +511,10 @@ void DriverDaikin::sendResponse(uint8_t packetType, const std::vector<uint8_t>& 
 // Request a new heating setpoint (same mechanism as the real external
 // controllers): the value is not written directly - we first ask the master for
 // the `0x36` exchange (work-list byte 5 in the `40 FF 30` answer) and then
-// answer `00 FF 36` with param 0x0000 = value in 0.1 degC (`00 00 <lo> <hi>` +
-// 0xFF padding, e.g. 22.0 degC -> `00 00 DC 00`). The master forwards it to the
-// heat pump; the applied value comes back on `40 00 10` (setpointTemperature).
+// answer `00 FF 36` with param `WriteParam::SETPOINT` (0x0000) = value in
+// 0.1 degC (`00 00 <lo> <hi>` + 0xFF padding, e.g. 22.0 degC -> `00 00 DC 00`).
+// The master forwards it to the heat pump; the applied value comes back on
+// `40 00 10` (setpointTemperature).
 void DriverDaikin::setSetpointTemperature(float temp)
 {
     if (!(temp >= 5.0f && temp <= 30.0f)) {
@@ -526,10 +529,10 @@ void DriverDaikin::setSetpointTemperature(float temp)
 
 // Turn the heating ON ("heat") or OFF ("off") - same mechanism as F0: ask the
 // master for the `0x35` exchange (work-list byte 4 in the `40 FF 30` answer),
-// then answer `00 FF 35` with the switch pair 0x0031 / 0x002F = 1 (heat) or 0
-// (off) - 3-byte entries: param u16 LE + 1-byte value, 0xFF padding. The master
-// forwards it to the heat pump; the applied state comes back on `40 00 10`
-// byte 3 (CONTROL_MODE -> heatingOn).
+// then answer `00 FF 35` with the switch pair `WriteParam::HEATING_MODE_A/B`
+// (0x0031 / 0x002F) = 1 (heat) or 0 (off) - 3-byte entries: param u16 LE +
+// 1-byte value, 0xFF padding. The master forwards it to the heat pump; the
+// applied state comes back on `40 00 10` byte 3 (CONTROL_MODE -> heatingOn).
 
 void DriverDaikin::setMode(const std::string& mode)
 {
@@ -552,7 +555,8 @@ void DriverDaikin::setDhwSetpointTemperature(float temp)
 }
 
 // Turn the DHW (ECS) ON ("heat") or OFF ("off") - same `0x35` switch channel as
-// setMode(); F0 writes param 0x0040 = 1 / 0 (`40 F0 35 40 00 00 FFx15 27` for off).
+// setMode(); F0 writes param `WriteParam::DHW_MODE` (0x0040) = 1 / 0
+// (`40 F0 35 40 00 00 FFx15 27` for off).
 // Our answer `40 FF 35 40 00 <v> FFx15` = A6 (off) / 7F (heat); the applied state
 // comes back on `40 00 10` byte 6 (DHW_POWER_STATUS -> dhwOn).
 void DriverDaikin::setDhwMode(const std::string& mode)

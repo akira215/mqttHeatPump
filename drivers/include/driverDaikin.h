@@ -28,28 +28,21 @@ class DriverDaikin final
     DriverHomebus*  _hbs    = nullptr;
 
     // --- our address: the broadcast address FF, once verified nobody uses it ---
-    static constexpr uint8_t ADDRESS_UNKNOWN      = 0x00; // _address value until confirmed
-    static constexpr uint8_t ADDRESS_PROBE_CYCLES = 2;    // `00 FF 30` cycles seen with no answer
-    static constexpr uint8_t AUX_IDENTITY         = 0x02; // byte 1 of the `40 FF 30` answer
+    // (`00 FF 30` cycles seen with no answer -> CONFIG_ADDRESS_PROBE_CYCLES, Kconfig)
+    uint8_t _address        = Address::UNKNOWN; // our address on the bus (0xFF once confirmed)
+    uint8_t _cyclesSeen     = 0;                // `00 FF 30` broadcast polls observed
+    bool    _broadcastTaken = false;            // a `40 FF 30` answer was seen -> FF is used
 
-    uint8_t _address        = ADDRESS_UNKNOWN; // our address on the bus (0xFF once confirmed)
-    uint8_t _cyclesSeen     = 0;               // `00 FF 30` broadcast polls observed
-    bool    _broadcastTaken = false;           // a `40 FF 30` answer was seen -> FF is used
-
-    // --- setpoint write path: `0x36` param 0x0000, value in 0.1 degC ---
-    static constexpr uint16_t SETPOINT_PARAM = 0x0000; // heating (room) setpoint, as F0 writes it
+    // --- setpoint write path: `0x36` WriteParam::SETPOINT, value in 0.1 degC ---
     // Word-sized atomic on purpose (rv32: native, lock-free, no libatomic); the
     // wire value stays a u16 little-endian, built in buildAuxAnswer().
     std::atomic<int32_t> _setpointRequest{-1};         // 0.1 degC value pending, -1 = none
 
-    // --- heating ON/OFF write path: `0x35` switch params, 3-byte entries
-    //     (param u16 LE + 1-byte value), same pair and order as F0 writes ---
-    static constexpr uint16_t MODE_PARAM_A = 0x0031;
-    static constexpr uint16_t MODE_PARAM_B = 0x002F;
+    // --- heating ON/OFF write path: `0x35` switches WriteParam::HEATING_MODE_A/B,
+    //     3-byte entries (param u16 LE + 1-byte value), same pair and order as F0 writes ---
     std::atomic<int32_t> _modeRequest{-1};             // 1 = heat, 0 = off, -1 = none
 
-    // --- DHW (ECS) ON/OFF write path: same `0x35` channel, param 0x0040 (as F0) ---
-    static constexpr uint16_t DHW_MODE_PARAM = 0x0040;
+    // --- DHW (ECS) ON/OFF write path: same `0x35` channel, WriteParam::DHW_MODE (as F0) ---
     std::atomic<int32_t> _dhwModeRequest{-1};          // 1 = heat, 0 = off, -1 = none
 
 public:

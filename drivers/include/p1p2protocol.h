@@ -32,9 +32,17 @@ namespace Direction
 // Device addresses (second byte)
 namespace Address
 {
+  constexpr uint8_t UNKNOWN        = 0x00;  // no address yet: `_address` value until the 0xFF check completes
+                                            // (same value as MAIN_CONTROLLER, but a different meaning)
   constexpr uint8_t MAIN_CONTROLLER = 0x00; // master (heat pump): the only address we decode from (40 00 xx)
   constexpr uint8_t DEVICE_ADDRESS = 0xFF;  // OUR address: the auxiliary controller is emulated on the broadcast
                                             // (master polls 00 FF 3x, we answer 40 FF 3x once no `40 FF 30` is seen)
+}
+
+// Auxiliary (external) controller role - the one we emulate on the broadcast address
+namespace AuxController
+{
+  constexpr uint8_t IDENTITY = 0x02; // byte 1 of the `40 FF 30` answer (F0 = 0x00, F1 = 0x01)
 }
 
 // Packet types (third byte)
@@ -111,6 +119,19 @@ namespace SoftTargetFlowPacket
     constexpr size_t DHW_SETPOINT           = 0 + P1P2::HEADER_SIZE;
     constexpr size_t WATER_PRESSURE_OFFSET  = 6 + P1P2::HEADER_SIZE;
     constexpr size_t FLOWRATE_OFFSET        = 8 + P1P2::HEADER_SIZE;
+}
+
+// Write parameters an auxiliary controller pushes to the master: parameter ids
+// (u16 little-endian) of the `0x36` (values) and `0x35` (ON/OFF switches) answers,
+// same ids and order as the real controllers F0 / F1 use.
+namespace WriteParam
+{
+    // `0x36` - parameter push: `[param u16 LE][value u16 LE]`, value in 0.1 degC
+    constexpr uint16_t SETPOINT        = 0x0000; // heating (room) setpoint, as F0 writes it
+    // `0x35` - ON/OFF switches: 3-byte entries `[param u16 LE][value u8]` (1 = on, 0 = off)
+    constexpr uint16_t HEATING_MODE_A  = 0x0031; // heating switch pair, written in this order by F0
+    constexpr uint16_t HEATING_MODE_B  = 0x002F;
+    constexpr uint16_t DHW_MODE        = 0x0040; // DHW (ECS) switch
 }
 
 
