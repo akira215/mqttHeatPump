@@ -141,16 +141,16 @@ struct ActuatorsStatus {
 // Packet Type 0x10 - Operation Control (Request payload offsets)
 namespace OperatingPacket
 {
-  constexpr size_t CONTROL_MODE             = 0 + P1P2::HEADER_SIZE;
-  constexpr size_t DHW_POWER_STATUS         = 3 + P1P2::HEADER_SIZE;
-  constexpr size_t ZONES_STATUS             = 2 + P1P2::HEADER_SIZE;
-  constexpr size_t DHW_SETPOINT_TEMPERATURE = 4 + P1P2::HEADER_SIZE;
-  constexpr size_t SETPOINT_TEMPERATURE     = 8 + P1P2::HEADER_SIZE;
-  constexpr size_t DISINFECTION_MODE        = 11 + P1P2::HEADER_SIZE;
-  constexpr size_t ERROR_CODE               = 12 + P1P2::HEADER_SIZE; // 3 bytes
-  constexpr size_t DEFROST_OP               = 10 + P1P2::HEADER_SIZE; 
-  constexpr size_t ACTUATORS                = 18 + P1P2::HEADER_SIZE; 
-  constexpr size_t DHW_MODE                 = 19 + P1P2::HEADER_SIZE;
+    constexpr size_t CONTROL_MODE             = 0 + P1P2::HEADER_SIZE;
+    constexpr size_t DHW_POWER_STATUS         = 3 + P1P2::HEADER_SIZE;
+    constexpr size_t ZONES_STATUS             = 2 + P1P2::HEADER_SIZE;
+    constexpr size_t DHW_SETPOINT_TEMPERATURE = 4 + P1P2::HEADER_SIZE;
+    constexpr size_t SETPOINT_TEMPERATURE     = 8 + P1P2::HEADER_SIZE;
+    constexpr size_t DISINFECTION_MODE        = 11 + P1P2::HEADER_SIZE;
+    constexpr size_t ERROR_CODE               = 12 + P1P2::HEADER_SIZE; // 3 bytes
+    constexpr size_t DEFROST_OP               = 10 + P1P2::HEADER_SIZE; 
+    constexpr size_t ACTUATORS                = 18 + P1P2::HEADER_SIZE; 
+    constexpr size_t DHW_MODE                 = 19 + P1P2::HEADER_SIZE;
 }
 
 // Packet Type 0x11 - Temperature readings
@@ -159,19 +159,20 @@ namespace OperatingPacket
 // Request (direction=0x00): Actual room temperature is 3-4
 namespace TemperaturePacket
 {
-  constexpr size_t LWT_TEMP_OFFSET      = 0 + P1P2::HEADER_SIZE;
-  constexpr size_t DWT_TEMP_OFFSET      = 2 + P1P2::HEADER_SIZE;
-  constexpr size_t OUTDOOR_TEMP_OFFSET  = 4 + P1P2::HEADER_SIZE;
-  constexpr size_t RWT_TEMP_OFFSET      = 6 + P1P2::HEADER_SIZE;
-  constexpr size_t ROOM_TEMP_OFFSET     = 12 + P1P2::HEADER_SIZE;
-  constexpr size_t REQ_ROOM_TEMP_OFFSET     = 0 + P1P2::HEADER_SIZE;
+    constexpr size_t LWT_TEMP_OFFSET      = 0 + P1P2::HEADER_SIZE;
+    constexpr size_t DWT_TEMP_OFFSET      = 2 + P1P2::HEADER_SIZE;
+    constexpr size_t OUTDOOR_TEMP_OFFSET  = 4 + P1P2::HEADER_SIZE;
+    constexpr size_t RWT_TEMP_OFFSET      = 6 + P1P2::HEADER_SIZE;
+    constexpr size_t ROOM_TEMP_OFFSET     = 12 + P1P2::HEADER_SIZE;
+    //constexpr size_t REQ_ROOM_TEMP_OFFSET     = 0 + P1P2::HEADER_SIZE;
 }
 
 // Packet Type 0x13 - Soft version DHW target and flowrate readings
 namespace SoftTargetFlowPacket
 {
-  constexpr size_t WATER_PRESSURE_OFFSET  = 6 + P1P2::HEADER_SIZE;
-  constexpr size_t FLOWRATE_OFFSET        = 8 + P1P2::HEADER_SIZE;
+    constexpr size_t DHW_SETPOINT           = 0 + P1P2::HEADER_SIZE;
+    constexpr size_t WATER_PRESSURE_OFFSET  = 6 + P1P2::HEADER_SIZE;
+    constexpr size_t FLOWRATE_OFFSET        = 8 + P1P2::HEADER_SIZE;
 }
 
 

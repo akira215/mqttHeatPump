@@ -101,7 +101,7 @@ public:
     Data<std::string>   operationMode       {"operation/mode", 0, 0, 0};     // frost oil return 
     Data<std::string>   dhwOn               {"dhw_mode/state", 0, 0, 1}; 
     Data<float>         dhwCurrentTemperature   {"dhw_current/temperature"};        // Empty, minDelta = 0.5f
-    Data<float>         dhwSetpointTmperature   {"dhw_setpoint/state", 0, 0, 0};   // Empty, minDelta = 0.5f
+    Data<float>         dhwSetpointTmperature   {"dhw_setpoint/state", 0, 0, 1, 3600, 0.05f};   // Empty, minDelta = 0.5f
     Data<int>           errorCode           {"error/code"};   // error code is 3 bytes
     Data<std::string>   debug               {"debug/string", 0, 0, 0};     // TODEL
     

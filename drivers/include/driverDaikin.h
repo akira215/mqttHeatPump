@@ -14,6 +14,7 @@
 #include "deviceDatas.h"
 #include "driverHomebus.h"
 
+#include <atomic>
 #include <vector>
 
 #include "p1p2protocol.h"
@@ -26,14 +27,20 @@ class DriverDaikin final
     DeviceDatas*    _pDatas = nullptr;
     DriverHomebus*  _hbs    = nullptr;
 
-    // --- auxiliary controller address discovery (one shot) ---
-    static constexpr uint8_t ADDRESS_UNKNOWN          = 0x00; // _address value until discovered
-    static constexpr uint8_t ADDRESS_DISCOVERY_CYCLES = 2;    // poll groups observed before committing
+    // --- our address: the broadcast address FF, once verified nobody uses it ---
+    static constexpr uint8_t ADDRESS_UNKNOWN      = 0x00; // _address value until confirmed
+    static constexpr uint8_t ADDRESS_PROBE_CYCLES = 2;    // `00 FF 30` cycles seen with no answer
+    static constexpr uint8_t AUX_IDENTITY         = 0x02; // byte 1 of the `40 FF 30` answer
 
-    uint8_t  _address      = ADDRESS_UNKNOWN; // our slot on the bus, 0x00 = not set yet
-    uint16_t _polledMask   = 0;               // bit N = slot (AUX_FIRST + N) polled in the group
-    uint16_t _answeredMask = 0;               // bit N = slot answered with a `40 Fx 30` frame
-    uint8_t  _cyclesSeen   = 0;               // complete auxiliary poll groups observed
+    uint8_t _address        = ADDRESS_UNKNOWN; // our address on the bus (0xFF once confirmed)
+    uint8_t _cyclesSeen     = 0;               // `00 FF 30` broadcast polls observed
+    bool    _broadcastTaken = false;           // a `40 FF 30` answer was seen -> FF is used
+
+    // --- setpoint write path: `0x36` param 0x0000, value in 0.1 degC ---
+    static constexpr uint16_t SETPOINT_PARAM = 0x0000; // heating (room) setpoint, as F0 writes it
+    // Word-sized atomic on purpose (rv32: native, lock-free, no libatomic); the
+    // wire value stays a u16 little-endian, built in buildAuxAnswer().
+    std::atomic<int32_t> _setpointRequest{-1};         // 0.1 degC value pending, -1 = none
 
 public:
     DriverDaikin(DeviceDatas* datas, DriverHomebus* hbs);
@@ -58,14 +65,11 @@ private:
     void onOperatingPacketReceived(const std::vector<uint8_t>& buffer, bool isResponse);
     void onTemperaturePacketReceived(const std::vector<uint8_t>& buffer, bool isResponse);
     void onSoftTargetFlowPacketReceived(const std::vector<uint8_t>& buffer, bool isResponse);
-    void onDedicatedPacketReceived(const std::vector<uint8_t>& buffer);
 
     void detectAvailableAddress(const std::vector<uint8_t>& buffer);
-    void commitAddress();
     void onBroadcastRequest(const std::vector<uint8_t>& buffer);
     bool buildAuxAnswer(uint8_t packetType, const std::vector<uint8_t>& buffer,
                         std::vector<uint8_t>& payload);
     
-    void sendAcknowledge(uint8_t packetType);
     void sendResponse(uint8_t packetType, const std::vector<uint8_t>& datas);
 };
