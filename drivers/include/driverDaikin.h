@@ -69,13 +69,11 @@ public:
 private:
     static uint8_t computeCRC(const std::vector<uint8_t>& data);
     static void printPacket(const std::vector<uint8_t>& data);
-    static std::string bytesToHex(const std::vector<uint8_t>& data);
-    static std::string byteToBinary(const std::vector<uint8_t>& data, size_t index);
 
     void onOperatingPacketReceived(const std::vector<uint8_t>& buffer, bool isResponse);
     void onTemperaturePacketReceived(const std::vector<uint8_t>& buffer, bool isResponse);
     void onSoftTargetFlowPacketReceived(const std::vector<uint8_t>& buffer, bool isResponse);
-
+    void onTimeAndStatusPacketReceived(const std::vector<uint8_t>& buffer, bool isResponse);
     void detectAvailableAddress(const std::vector<uint8_t>& buffer);
     void onBroadcastRequest(const std::vector<uint8_t>& buffer);
     bool buildAuxAnswer(uint8_t packetType, const std::vector<uint8_t>& buffer,

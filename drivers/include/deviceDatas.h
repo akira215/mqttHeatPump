@@ -38,6 +38,7 @@ enum class DataKey : size_t {
     circulator,
     backupHeater1,
     backupHeater2,
+    valve3way,
     operationMode,
     dhwOn,
     dhwCurrentTemperature,
@@ -95,6 +96,7 @@ public:
     Data<bool>          circulator          {"circulator/state", 0, 0, 0};// Empty, minDelta = 2.0f
     Data<bool>          backupHeater1       {"backup_heater1/state", 0, 0, 0};// Empty, minDelta = 2.0f
     Data<bool>          backupHeater2       {"backup_heater2/state", 0, 0, 0};// Empty, minDelta = 2.0f
+    Data<std::string>   valve3way           {"valve/state", 0, 0, 0};     // 3 way valve
     Data<std::string>   operationMode       {"operation/mode", 0, 0, 0};     // frost oil return 
     Data<std::string>   dhwOn               {"dhw_mode/state", 0, 0, 1}; 
     Data<float>         dhwCurrentTemperature   {"dhw_current/temperature"};        // Empty, minDelta = 0.5f
@@ -117,6 +119,7 @@ public:
         &circulator,
         &backupHeater1,
         &backupHeater2,
+        &valve3way,
         &operationMode,
         &dhwOn,
         &dhwCurrentTemperature,

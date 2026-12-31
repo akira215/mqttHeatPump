@@ -133,6 +133,18 @@ inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
       "payload_off": "OFF",
       "device_class": "running"
     },
+    "3_way_valve": {
+      "platform": "sensor",
+      "name": "3-Way Valve",
+      "unique_id": "heat_pump_01_3way_valve",
+      "state_topic": ")json" CONFIG_TOPIC_BASE R"json(valve/state",
+      "icon": "mdi:call-split",
+      "device_class": "enum",
+      "options": [
+        "DHW",
+        "HEAT"
+      ]
+    },
     "operation_mode": {
       "platform": "sensor",
       "name": "Operation mode",

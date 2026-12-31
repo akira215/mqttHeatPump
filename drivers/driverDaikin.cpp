@@ -13,13 +13,9 @@
 
 #include <cstdio>
 #include <bit> // For std::bit_cast
-#include <bitset>
-#include <cstring>
 
 #include <time.h>
 #include <sys/time.h>
-
-#include <format>
 
 #include "driverDaikin.h"
 #include "p1p2protocol.h"
@@ -80,6 +76,10 @@ uint8_t DriverDaikin::computeCRC(const std::vector<uint8_t>& data)
 //static 
 void DriverDaikin::printPacket(const std::vector<uint8_t>& data)
 {
+    // filter log
+    //if(data[1] != 0x00)
+    //    return;
+
 
     struct timeval tv;
     struct tm      timeinfo;
@@ -104,36 +104,6 @@ void DriverDaikin::printPacket(const std::vector<uint8_t>& data)
     printf("\n"); // Newline at the end
 }
 
-// static, for debug
-std::string DriverDaikin::bytesToHex(const std::vector<uint8_t>& data)
-{
-    if (data.empty()) {
-        return "";
-    }
-
-    static constexpr char hex_chars[] = "0123456789abcdef";
-    
-    // Each byte takes 2 hex chars + 1 space, minus 1 trailing space
-    std::string result(data.size() * 3 - 1, ' ');
-
-    for (size_t i = 0; i < data.size(); ++i) {
-        result[i * 3]     = hex_chars[(data[i] >> 4) & 0x0F];
-        result[i * 3 + 1] = hex_chars[data[i] & 0x0F];
-    }
-
-    return result;
-}
-
-std::string DriverDaikin::byteToBinary(const std::vector<uint8_t>& data, size_t index)
-{
-    index += 3;
-    if (index >= data.size()) {
-        return ""; // Return empty string if index is out of bounds
-    }
-
-    return std::format("Byte {} : ", index - 3) + std::bitset<8>(data[index]).to_string();
-}
-
 void DriverDaikin::defaultState()
 {
     _pDatas->setByKey(DataKey::heatingOn,               "off");
@@ -148,6 +118,7 @@ void DriverDaikin::defaultState()
     _pDatas->setByKey(DataKey::circulator,              false);
     _pDatas->setByKey(DataKey::backupHeater1,           false);
     _pDatas->setByKey(DataKey::backupHeater2,           false);
+    _pDatas->setByKey(DataKey::valve3way,               "HEAT");
     _pDatas->setByKey(DataKey::dhwOn,                   "off");
     _pDatas->setByKey(DataKey::dhwCurrentTemperature,   0.0f);
     _pDatas->setByKey(DataKey::dhwSetpointTmperature,   0.0f);
@@ -181,12 +152,15 @@ void DriverDaikin::onDataReceived(const std::vector<uint8_t>& buffer)
     {
         bool isResponse = (direction == Direction::RESPONSE);
 
-        // Handle temperature packets (from main controller, address 0x00)
-        if(packetType == PacketType::TEMPERATURES) {
+        // Routing packet type
+        if (packetType == PacketType::OPERATING_STATUS) {
+            onOperatingPacketReceived(buffer, isResponse);
+            return;
+        } else if (packetType == PacketType::TEMPERATURES) {
             onTemperaturePacketReceived(buffer, isResponse);
             return;
-        } else if (packetType == PacketType::OPERATING_STATUS) {
-            onOperatingPacketReceived(buffer, isResponse);
+        } else if (packetType == PacketType::TIME_AND_STATUS) {
+            onTimeAndStatusPacketReceived(buffer, isResponse);
             return;
         } else if (packetType == PacketType::SOFT_TARGET_FLOW) {
             onSoftTargetFlowPacketReceived(buffer, isResponse);
@@ -278,6 +252,26 @@ void DriverDaikin::onTemperaturePacketReceived(const std::vector<uint8_t>& buffe
     } else { // Request packet 00 00 11
        // Nothing to do, we already read what is interesting on response packet
     }
+}
+
+// Packet type 12
+void DriverDaikin::onTimeAndStatusPacketReceived(const std::vector<uint8_t>& buffer, bool isResponse)
+{
+    if (isResponse) // Response packet 40 00 12
+    {
+         if (buffer.size() < (TimeAndStatusPacket::VALVE_3_WAY + 2)){
+            ESP_LOGW(TAG, "Request Packet type 12 length is %d < required %d. All packet is ignored", 
+                        buffer.size(), (TimeAndStatusPacket::VALVE_3_WAY + 2));
+            return;
+        }
+
+        _pDatas->setByKey(DataKey::valve3way, 
+                        getBit(byteFromPosition(buffer, TimeAndStatusPacket::VALVE_3_WAY ), 7) ? "DHW" : "HEAT");
+
+    } else { // Request packet 00 00 12
+        // Nothing to do, we already read what is interesting on response packet
+    }
+
 }
 
 // Packet type 13

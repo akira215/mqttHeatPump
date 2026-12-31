@@ -42,6 +42,7 @@ namespace PacketType
 {
   constexpr uint8_t OPERATING_STATUS = 0x10;
   constexpr uint8_t TEMPERATURES = 0x11;
+  constexpr uint8_t TIME_AND_STATUS = 0x12;
   constexpr uint8_t SOFT_TARGET_FLOW = 0x13;
   constexpr uint8_t POLL_AUX = 0x30;
   constexpr uint8_t UNKNOWN_32 = 0x32;
@@ -97,6 +98,11 @@ namespace TemperaturePacket
     constexpr size_t OUTDOOR_TEMP_OFFSET  = 4 + P1P2::HEADER_SIZE;
     constexpr size_t RWT_TEMP_OFFSET      = 6 + P1P2::HEADER_SIZE;
     constexpr size_t ROOM_TEMP_OFFSET     = 12 + P1P2::HEADER_SIZE;
+}
+
+namespace TimeAndStatusPacket
+{
+    constexpr size_t VALVE_3_WAY     = 9 + P1P2::HEADER_SIZE;
 }
 
 // Packet Type 0x13 - Soft version DHW target and flowrate readings
