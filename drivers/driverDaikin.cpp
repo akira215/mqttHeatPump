@@ -12,7 +12,7 @@
 
 
 #include <cstdio>
-#include <bit>
+#include <bit> // For std::bit_cast
 #include <bitset>
 #include <cstring>
 
@@ -178,6 +178,11 @@ void DriverDaikin::defaultState()
     _pDatas->setByKey(DataKey::leavingTemperature,      0.0f);
     _pDatas->setByKey(DataKey::outdoorTemperature,      0.0f);  
     _pDatas->setByKey(DataKey::returnTemperature,       0.0f);
+    _pDatas->setByKey(DataKey::compressor,              false);
+    _pDatas->setByKey(DataKey::circulator,              false);
+    _pDatas->setByKey(DataKey::backupHeater1,           false);
+    _pDatas->setByKey(DataKey::backupHeater2,           false);
+    _pDatas->setByKey(DataKey::dhwOn,                   "off");
     _pDatas->setByKey(DataKey::dhwCurrentTemperature,   0.0f);
         
 
@@ -276,15 +281,24 @@ void DriverDaikin::onOperatingPacketReceived(const std::vector<uint8_t>& buffer,
 
     // Sometimes it is response (packet 40 00 10) sometimes request (00 00 10)
     _pDatas->setByKey(DataKey::heatingOn, 
-                        intFromBytePos(buffer, OperatingPacket::CONTROL_MODE ) == 1 ? "heat" : "off");
-    /*
+                        getBit(byteFromPosition(buffer, OperatingPacket::CONTROL_MODE ), 0) ? "heat" : "off");
+    
+    _pDatas->setByKey(DataKey::dhwOn, 
+                        getBit(byteFromPosition(buffer, OperatingPacket::DHW_POWER_STATUS ), 0) ? "heat" : "off");
+    
     if (isResponse) // Response packet 40 00 10
     {
+        ActuatorsStatus actuators =  std::bit_cast<ActuatorsStatus>(
+                                byteFromPosition(buffer, OperatingPacket::ACTUATORS));
+        _pDatas->setByKey(DataKey::compressor,      actuators.compressor);
+        _pDatas->setByKey(DataKey::circulator,      actuators.circulator);
+        _pDatas->setByKey(DataKey::backupHeater1,   actuators.backup1);
+        _pDatas->setByKey(DataKey::backupHeater2,   actuators.backup2);
 
     } else { // Request packet 00 00 10
 
     }
-    */
+    
 }
 
 // Packet type 11

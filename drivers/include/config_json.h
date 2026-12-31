@@ -65,6 +65,15 @@ inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
       "unit_of_measurement": "°C",
       "state_class": "measurement"
     },
+    "return_water_temperature": {
+      "platform": "sensor",
+      "name": "Return Water Temperature",
+      "unique_id": "heat_pump_01_return_temp",
+      "state_topic": ")json" CONFIG_TOPIC_BASE R"json(returnwater/temperature",
+      "device_class": "temperature",
+      "unit_of_measurement": "°C",
+      "state_class": "measurement"
+    },
     "outdoor_temperature": {
       "platform": "sensor",
       "name": "Outdoor Temperature",
@@ -83,19 +92,41 @@ inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
       "unit_of_measurement": "L/min",
       "state_class": "measurement"
     },
-    "backup_heater": {
-      "platform": "sensor",
-      "name": "Backup Heater Level",
-      "unique_id": "heat_pump_01_backup_heater",
-      "state_topic": ")json" CONFIG_TOPIC_BASE R"json(backup_heater/level",
-      "icon": "mdi:heating-coil",
-      "device_class": "enum",
-      "options": [
-        "none",
-        "backup_1",
-        "backup_2",
-        "backup_1_2"
-      ]
+    "compressor": {
+      "platform": "binary_sensor",
+      "name": "Compressor",
+      "unique_id": "heat_pump_01_compressor",
+      "state_topic": ")json" CONFIG_TOPIC_BASE R"json(compressor/state",
+      "payload_on": "ON",
+      "payload_off": "OFF",
+      "device_class": "running"
+    },
+    "circulator": {
+      "platform": "binary_sensor",
+      "name": "Circulator",
+      "unique_id": "heat_pump_01_circulator",
+      "state_topic": ")json" CONFIG_TOPIC_BASE R"json(circulator/state",
+      "payload_on": "ON",
+      "payload_off": "OFF",
+      "device_class": "running"
+    },
+    "backup_heater_1": {
+      "platform": "binary_sensor",
+      "name": "Backup Heater 1",
+      "unique_id": "heat_pump_01_backup_heater1",
+      "state_topic": ")json" CONFIG_TOPIC_BASE R"json(backup_heater1/state",
+      "payload_on": "ON",
+      "payload_off": "OFF",
+      "device_class": "running"
+    },
+    "backup_heater_2": {
+      "platform": "binary_sensor",
+      "name": "Backup Heater 2",
+      "unique_id": "heat_pump_01_backup_heater2",
+      "state_topic": ")json" CONFIG_TOPIC_BASE R"json(backup_heater2/state",
+      "payload_on": "ON",
+      "payload_off": "OFF",
+      "device_class": "running"
     },
     "operation_mode": {
       "platform": "sensor",
@@ -153,7 +184,7 @@ inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
     },
     "Upstair_return_temperature": {
       "platform": "sensor",
-      "name": "Upstair Retunr Water Temperature",
+      "name": "Upstair Return Water Temperature",
       "unique_id": "heat_pump_01_upstair_return_temp",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(upstair/returnwater/temperature",
       "device_class": "temperature",

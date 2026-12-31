@@ -121,19 +121,28 @@ struct ZonesMode {
     uint8_t dhwTank   : 1; // Bits 7 (on/off) (MSB)
 };
 
+struct ActuatorsStatus {
+    uint8_t compressor: 1; // Bit 0 (on/off) (LSB)
+    uint8_t backup1   : 1; // Bit 1 (on/off)
+    uint8_t unknown1  : 1; // Bit 2 
+    uint8_t circulator: 1; // Bit 3 (on/off)
+    uint8_t unknown2  : 1; // Bit 4 (on/off)
+    uint8_t backup2   : 1; // Bit 5 (on/off) 
+    uint8_t unknown3  : 2; // Bits 6-7 (on/off) (MSB)
+};
 
 // Packet Type 0x10 - Operation Control (Request payload offsets)
 namespace OperatingPacket
 {
   constexpr size_t CONTROL_MODE             = 0 + P1P2::HEADER_SIZE;
-  constexpr size_t DHW_POWER_STATUS         = 1 + P1P2::HEADER_SIZE;
+  constexpr size_t DHW_POWER_STATUS         = 3 + P1P2::HEADER_SIZE;
   constexpr size_t ZONES_STATUS             = 2 + P1P2::HEADER_SIZE;
   constexpr size_t DHW_SETPOINT_TEMPERATURE = 4 + P1P2::HEADER_SIZE;
   constexpr size_t SETPOINT_TEMPERATURE     = 8 + P1P2::HEADER_SIZE;
   constexpr size_t DISINFECTION_MODE        = 11 + P1P2::HEADER_SIZE;
   constexpr size_t ERROR_CODE               = 12 + P1P2::HEADER_SIZE; // 3 bytes
   constexpr size_t DEFROST_OP               = 10 + P1P2::HEADER_SIZE; 
-  constexpr size_t CIRCULATION_PUMP         = 18 + P1P2::HEADER_SIZE; 
+  constexpr size_t ACTUATORS                = 18 + P1P2::HEADER_SIZE; 
   constexpr size_t DHW_MODE                 = 19 + P1P2::HEADER_SIZE;
 }
 
@@ -190,6 +199,12 @@ inline float fixedPointToFloat(const std::vector<uint8_t>& buffer, size_t offset
   return static_cast<float>(buffer[offset]) + (static_cast<float>(buffer[offset + 1]) / 256.0f);
 }
 
-inline uint8_t intFromBytePos(const std::vector<uint8_t>& buffer, size_t offset) {
+inline uint8_t byteFromPosition(const std::vector<uint8_t>& buffer, size_t offset) {
+  // offset should be in the buffer size, no test to speed up
   return static_cast<int>(buffer[offset]);
+}
+
+inline bool getBit(uint8_t byte, uint8_t bitPos) {
+    // Bit position must be between 0 and 7.")
+    return (byte >> bitPos) & 1U;
 }

@@ -34,8 +34,12 @@ enum class DataKey : size_t {
     outdoorTemperature,
     returnTemperature,
     flowrate,
-    backupHeater,
+    compressor,
+    circulator,
+    backupHeater1,
+    backupHeater2,
     operationMode,
+    dhwOn,
     dhwCurrentTemperature,
     dhwSetpointTmperature,
     errorCode,
@@ -89,8 +93,12 @@ public:
     Data<float>         outdoorTemperature  {"outdoor/temperature"};        // Empty, minDelta = 0.5f
     Data<float>         returnTemperature   {"returnwater/temperature"};    // Empty, minDelta = 0.5f
     Data<float>         flowrate            {"flowrate/flow"};              // Empty, minDelta = 0.5f
-    Data<std::string>   backupHeater        {"backup_heater/level", 0, 0, 0};// Empty, minDelta = 2.0f
+    Data<bool>          compressor          {"compressor/state", 0, 0, 0};// Empty, minDelta = 2.0f
+    Data<bool>          circulator          {"circulator/state", 0, 0, 0};// Empty, minDelta = 2.0f
+    Data<bool>          backupHeater1       {"backup_heater1/state", 0, 0, 0};// Empty, minDelta = 2.0f
+    Data<bool>          backupHeater2       {"backup_heater2/state", 0, 0, 0};// Empty, minDelta = 2.0f
     Data<std::string>   operationMode       {"operation/mode", 0, 0, 0};     // frost oil return 
+    Data<std::string>   dhwOn               {"dhw_mode/state", 0, 0, 1}; 
     Data<float>         dhwCurrentTemperature   {"dhw_current/temperature"};        // Empty, minDelta = 0.5f
     Data<float>         dhwSetpointTmperature   {"dhw_setpoint/state", 0, 0, 0};   // Empty, minDelta = 0.5f
     Data<int>           errorCode           {"error/code"};   // error code is 3 bytes
@@ -107,9 +115,13 @@ public:
         &leavingTemperature,
         &outdoorTemperature,
         &returnTemperature,
-        &flowrate, 
-        &backupHeater,
+        &flowrate,
+        &compressor,
+        &circulator,
+        &backupHeater1,
+        &backupHeater2,
         &operationMode,
+        &dhwOn,
         &dhwCurrentTemperature,
         &dhwSetpointTmperature,
         &errorCode,
