@@ -213,11 +213,6 @@ void DriverDaikin::onDataReceived(const std::vector<uint8_t>& buffer)
     uint8_t address = buffer[1];
     uint8_t packetType = buffer[2];
 
-    // Just to log
-    //return;
-
-
-
     if (address == Address::MAIN_CONTROLLER)
     {
         bool isResponse = (direction == Direction::RESPONSE);
@@ -239,35 +234,6 @@ void DriverDaikin::onDataReceived(const std::vector<uint8_t>& buffer)
         return;
     }// (address == Address::MAIN_CONTROLLER)
 
-
-
-
-
-/*
-    // Logic start Here
-    //float fVal = random_float_range(-2.0f, 40.0f);
-    //_pDatas->setByKey(DataKey::roomTemperature, fVal);
-
-    _pDatas->setByKey(DataKey::setpointTemperature, _setpointTemperature);
-
-    _pDatas->setByKey(DataKey::heatPumpMode, _mode ? "heat" : "off");
-
-    int ibackupHeater = random_int_range(0,3);
-    switch (ibackupHeater){
-    case 0:
-        _pDatas->setByKey(DataKey::backupHeater, "none");
-        break;
-    case 1:
-        _pDatas->setByKey(DataKey::backupHeater, "backup_1");
-        break;
-    case 2:
-        _pDatas->setByKey(DataKey::backupHeater, "backup_2");
-        break;
-    case 3:
-        _pDatas->setByKey(DataKey::backupHeater, "backup_1_2");
-        break;
-    }
-   */ 
 }
 
 // Packet type 10

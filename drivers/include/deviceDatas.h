@@ -86,14 +86,14 @@ public:
     // this should be aligned with the config definition of config_json.h
     // {std::string mqttTopic, int qos , int retain, int16_t minInterval, int16_t maxInterval , float delta }
     Data<std::string>   heatingOn           {"mode/state", 0, 0, 1};       // Empty, minDelta = 0.5f
-    Data<float>         roomTemperature     {"room/temperature",};       // Empty, minDelta = 0.5f
-    Data<float>         setpointTemperature {"setpoint/state", 0, 0, 0};      // Empty, minDelta = 0.5f
+    Data<float>         roomTemperature     {"room/temperature", 0, 0, 1, 3600, 0.05f};       // Empty, minDelta = 0.5f
+    Data<float>         setpointTemperature {"setpoint/state", 0, 0, 1, 3600, 0.05f};      // Empty, minDelta = 0.5f
     Data<std::string>   heatPumpMode        {"mode/state", 0, 0, 0};             // Empty, minDelta = 0.0f
-    Data<float>         waterPressure       {"pressure/state", 0, 0, 1};             // Empty, minDelta = 0.5f
-    Data<float>         leavingTemperature  {"leavingwater/temperature"};   // Empty, minDelta = 0.5f
-    Data<float>         outdoorTemperature  {"outdoor/temperature"};        // Empty, minDelta = 0.5f
-    Data<float>         returnTemperature   {"returnwater/temperature"};    // Empty, minDelta = 0.5f
-    Data<float>         flowrate            {"flowrate/flow", 0, 0, 1 };              // Empty, minDelta = 0.5f
+    Data<float>         waterPressure       {"pressure/state", 0, 0, 1, 3600, 0.05f};             // Empty, minDelta = 0.5f
+    Data<float>         leavingTemperature  {"leavingwater/temperature", 0, 0, 1, 3600, 0.05f};   // Empty, minDelta = 0.5f
+    Data<float>         outdoorTemperature  {"outdoor/temperature", 0, 0, 1, 3600, 0.05f};        // Empty, minDelta = 0.5f
+    Data<float>         returnTemperature   {"returnwater/temperature", 0, 0, 1, 3600, 0.05f};    // Empty, minDelta = 0.5f
+    Data<float>         flowrate            {"flowrate/flow", 0, 0, 1, 3600, 0.5f };              // Empty, minDelta = 0.5f
     Data<bool>          compressor          {"compressor/state", 0, 0, 0};// Empty, minDelta = 2.0f
     Data<bool>          circulator          {"circulator/state", 0, 0, 0};// Empty, minDelta = 2.0f
     Data<bool>          backupHeater1       {"backup_heater1/state", 0, 0, 0};// Empty, minDelta = 2.0f
