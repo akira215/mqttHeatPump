@@ -206,6 +206,10 @@ inline float fixedPointToFloat(const std::vector<uint8_t>& buffer, size_t offset
   return static_cast<float>(buffer[offset]) + (static_cast<float>(buffer[offset + 1]) / 256.0f);
 }
 
+inline float integerDecToFloat(const std::vector<uint8_t>& buffer, size_t offset) {
+  return static_cast<float>(buffer[offset]) + (static_cast<float>(buffer[offset + 1]) / 10.0f);
+}
+
 inline uint8_t byteFromPosition(const std::vector<uint8_t>& buffer, size_t offset) {
   // offset should be in the buffer size, no test to speed up
   return static_cast<int>(buffer[offset]);

@@ -174,6 +174,7 @@ std::string DriverDaikin::byteToBinary(const std::vector<uint8_t>& data, size_t 
 void DriverDaikin::defaultState()
 {
     _pDatas->setByKey(DataKey::heatingOn,               "off");
+    _pDatas->setByKey(DataKey::setpointTemperature,     0.0f);
     _pDatas->setByKey(DataKey::roomTemperature,         0.0f);
     _pDatas->setByKey(DataKey::waterPressure,           0.0f);
     _pDatas->setByKey(DataKey::leavingTemperature,      0.0f);
@@ -253,6 +254,9 @@ void DriverDaikin::onOperatingPacketReceived(const std::vector<uint8_t>& buffer,
     
         _pDatas->setByKey(DataKey::dhwOn, 
                         getBit(byteFromPosition(buffer, OperatingPacket::DHW_POWER_STATUS ), 0) ? "heat" : "off");
+        
+        _pDatas->setByKey(DataKey::setpointTemperature, 
+                        integerDecToFloat(buffer, OperatingPacket::SETPOINT_TEMPERATURE ));
 
         ActuatorsStatus actuators =  std::bit_cast<ActuatorsStatus>(
                                 byteFromPosition(buffer, OperatingPacket::ACTUATORS));
