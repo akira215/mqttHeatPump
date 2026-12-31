@@ -83,6 +83,7 @@
       "name": "Compressor",
       "unique_id": "heat_pump_01_compressor",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(compressor/state",
+      "icon": "mdi:heat-pump-outline",
       "payload_on": "ON",
       "payload_off": "OFF",
       "device_class": "running"
@@ -92,6 +93,7 @@
       "name": "Circulator",
       "unique_id": "heat_pump_01_circulator",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(circulator/state",
+      "icon": "mdi:pump",
       "payload_on": "ON",
       "payload_off": "OFF",
       "device_class": "running"
@@ -101,6 +103,7 @@
       "name": "Backup Heater 1",
       "unique_id": "heat_pump_01_backup_heater1",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(backup_heater1/state",
+      "icon": "mdi:heating-coil",
       "payload_on": "ON",
       "payload_off": "OFF",
       "device_class": "running"
@@ -110,6 +113,7 @@
       "name": "Backup Heater 2",
       "unique_id": "heat_pump_01_backup_heater2",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(backup_heater2/state",
+      "icon": "mdi:heating-coil",
       "payload_on": "ON",
       "payload_off": "OFF",
       "device_class": "running"

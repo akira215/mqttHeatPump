@@ -52,6 +52,7 @@ private:
 
     void onOperatingPacketReceived(const std::vector<uint8_t>& buffer, bool isResponse);
     void onTemperaturePacketReceived(const std::vector<uint8_t>& buffer, bool isResponse);
+    void onSoftTargetFlowPacketReceived(const std::vector<uint8_t>& buffer, bool isResponse);
     void onDedicatedPacketReceived(const std::vector<uint8_t>& buffer);
     
     void sendAcknowledge(uint8_t packetType);

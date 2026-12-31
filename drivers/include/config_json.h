@@ -65,20 +65,20 @@ inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
       "unit_of_measurement": "°C",
       "state_class": "measurement"
     },
-    "return_water_temperature": {
-      "platform": "sensor",
-      "name": "Return Water Temperature",
-      "unique_id": "heat_pump_01_return_temp",
-      "state_topic": ")json" CONFIG_TOPIC_BASE R"json(returnwater/temperature",
-      "device_class": "temperature",
-      "unit_of_measurement": "°C",
-      "state_class": "measurement"
-    },
     "outdoor_temperature": {
       "platform": "sensor",
       "name": "Outdoor Temperature",
       "unique_id": "heat_pump_01_outdoor_temperature",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(outdoor/temperature",
+      "device_class": "temperature",
+      "unit_of_measurement": "°C",
+      "state_class": "measurement"
+    },
+    "return_water_temperature": {
+      "platform": "sensor",
+      "name": "Return Water Temperature",
+      "unique_id": "heat_pump_01_return_temp",
+      "state_topic": ")json" CONFIG_TOPIC_BASE R"json(returnwater/temperature",
       "device_class": "temperature",
       "unit_of_measurement": "°C",
       "state_class": "measurement"
@@ -97,6 +97,7 @@ inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
       "name": "Compressor",
       "unique_id": "heat_pump_01_compressor",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(compressor/state",
+      "icon": "mdi:heat-pump-outline",
       "payload_on": "ON",
       "payload_off": "OFF",
       "device_class": "running"
@@ -106,6 +107,7 @@ inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
       "name": "Circulator",
       "unique_id": "heat_pump_01_circulator",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(circulator/state",
+      "icon": "mdi:pump",
       "payload_on": "ON",
       "payload_off": "OFF",
       "device_class": "running"
@@ -115,6 +117,7 @@ inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
       "name": "Backup Heater 1",
       "unique_id": "heat_pump_01_backup_heater1",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(backup_heater1/state",
+      "icon": "mdi:heating-coil",
       "payload_on": "ON",
       "payload_off": "OFF",
       "device_class": "running"
@@ -124,6 +127,7 @@ inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
       "name": "Backup Heater 2",
       "unique_id": "heat_pump_01_backup_heater2",
       "state_topic": ")json" CONFIG_TOPIC_BASE R"json(backup_heater2/state",
+      "icon": "mdi:heating-coil",
       "payload_on": "ON",
       "payload_off": "OFF",
       "device_class": "running"

@@ -74,7 +74,7 @@ public:
     using IData::setValue;
 
     explicit Data(const std::string& mqttTopic, int qos = 0, int retain = 0, 
-                            int16_t minInterval = 2, int16_t maxInterval = 3600, float delta = 1.0f) 
+                            int16_t minInterval = 2, int16_t maxInterval = 3600, float delta = 0.5f) 
         : _mqttTopic(mqttTopic), _qos(qos), _retain(retain), _minReportingInterval(minInterval), 
           _maxReportingInterval(maxInterval), _reportableChange(delta), _lastReportTime (0) { }
     //Data(const T& v) : value(v) {}

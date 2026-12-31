@@ -88,11 +88,11 @@ public:
     Data<float>         roomTemperature     {"room/temperature",};       // Empty, minDelta = 0.5f
     Data<float>         setpointTemperature {"setpoint/state", 0, 0, 0};      // Empty, minDelta = 0.5f
     Data<std::string>   heatPumpMode        {"mode/state", 0, 0, 0};             // Empty, minDelta = 0.0f
-    Data<float>         waterPressure       {"pressure/state"};             // Empty, minDelta = 0.5f
+    Data<float>         waterPressure       {"pressure/state", 0, 0, 1};             // Empty, minDelta = 0.5f
     Data<float>         leavingTemperature  {"leavingwater/temperature"};   // Empty, minDelta = 0.5f
     Data<float>         outdoorTemperature  {"outdoor/temperature"};        // Empty, minDelta = 0.5f
     Data<float>         returnTemperature   {"returnwater/temperature"};    // Empty, minDelta = 0.5f
-    Data<float>         flowrate            {"flowrate/flow"};              // Empty, minDelta = 0.5f
+    Data<float>         flowrate            {"flowrate/flow", 0, 0, 1 };              // Empty, minDelta = 0.5f
     Data<bool>          compressor          {"compressor/state", 0, 0, 0};// Empty, minDelta = 2.0f
     Data<bool>          circulator          {"circulator/state", 0, 0, 0};// Empty, minDelta = 2.0f
     Data<bool>          backupHeater1       {"backup_heater1/state", 0, 0, 0};// Empty, minDelta = 2.0f

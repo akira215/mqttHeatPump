@@ -175,9 +175,11 @@ void DriverDaikin::defaultState()
 {
     _pDatas->setByKey(DataKey::heatingOn,               "off");
     _pDatas->setByKey(DataKey::roomTemperature,         0.0f);
+    _pDatas->setByKey(DataKey::waterPressure,           0.0f);
     _pDatas->setByKey(DataKey::leavingTemperature,      0.0f);
     _pDatas->setByKey(DataKey::outdoorTemperature,      0.0f);  
     _pDatas->setByKey(DataKey::returnTemperature,       0.0f);
+    _pDatas->setByKey(DataKey::flowrate,                0.0f);
     _pDatas->setByKey(DataKey::compressor,              false);
     _pDatas->setByKey(DataKey::circulator,              false);
     _pDatas->setByKey(DataKey::backupHeater1,           false);
@@ -221,16 +223,14 @@ void DriverDaikin::onDataReceived(const std::vector<uint8_t>& buffer)
         bool isResponse = (direction == Direction::RESPONSE);
 
         // Handle temperature packets (from main controller, address 0x00)
-        if(packetType == PacketType::TEMPERATURES)
-        {
+        if(packetType == PacketType::TEMPERATURES) {
             onTemperaturePacketReceived(buffer, isResponse);
             return;
-        }
-
-        // Handle control packets (from main controller, address 0x00)
-        if (packetType == PacketType::OPERATING_STATUS)
-        {
+        } else if (packetType == PacketType::OPERATING_STATUS) {
             onOperatingPacketReceived(buffer, isResponse);
+            return;
+        } else if (packetType == PacketType::SOFT_TARGET_FLOW) {
+            onSoftTargetFlowPacketReceived(buffer, isResponse);
             return;
         }
 
@@ -273,7 +273,7 @@ void DriverDaikin::onDataReceived(const std::vector<uint8_t>& buffer)
 // Packet type 10
 void DriverDaikin::onOperatingPacketReceived(const std::vector<uint8_t>& buffer, bool isResponse)
 {
-     if (buffer.size() < (OperatingPacket::DHW_MODE  + 1)){
+    if (buffer.size() < (OperatingPacket::DHW_MODE  + 1)){
             ESP_LOGW(TAG, "Request Packet type 10 length is %d < required %d. All packet is ignored", 
                         buffer.size(), (OperatingPacket::DHW_MODE  + 1));
             return;
@@ -307,9 +307,9 @@ void DriverDaikin::onTemperaturePacketReceived(const std::vector<uint8_t>& buffe
     
     if (isResponse) // Response packet 40 00 11
     {
-         if (buffer.size() < (TemperaturePacket::ROOM_TEMP_OFFSET  + 2)){
+        if (buffer.size() < (TemperaturePacket::ROOM_TEMP_OFFSET + 2)){
             ESP_LOGW(TAG, "Request Packet type 11 length is %d < required %d. All packet is ignored", 
-                        buffer.size(), (TemperaturePacket::REQ_ROOM_TEMP_OFFSET + 2));
+                        buffer.size(), (TemperaturePacket::ROOM_TEMP_OFFSET + 2));
             return;
         }
        
@@ -340,6 +340,29 @@ void DriverDaikin::onTemperaturePacketReceived(const std::vector<uint8_t>& buffe
     }
 }
 
+// Packet type 13
+void DriverDaikin::onSoftTargetFlowPacketReceived(const std::vector<uint8_t>& buffer, bool isResponse)
+{
+    
+    if (isResponse) // Response packet 40 00 13
+    {
+         if (buffer.size() < (SoftTargetFlowPacket::FLOWRATE_OFFSET   + 2)){
+            ESP_LOGW(TAG, "Request Packet type 13 length is %d < required %d. All packet is ignored", 
+                        buffer.size(), (SoftTargetFlowPacket::FLOWRATE_OFFSET + 2));
+            return;
+        }
+        _pDatas->setByKey(DataKey::waterPressure, 
+                    static_cast<float>( buffer[SoftTargetFlowPacket::WATER_PRESSURE_OFFSET] ) / 10.0f);
+       
+        _pDatas->setByKey(DataKey::flowrate, 
+                    static_cast<float>( uint16FromPosition(buffer, SoftTargetFlowPacket::FLOWRATE_OFFSET)) / 10.0f);
+
+
+    } else { // Request packet 00 00 13
+
+    }
+}
+
 // Packet dedicated to our device
 void DriverDaikin::onDedicatedPacketReceived(const std::vector<uint8_t>& buffer)
 {
@@ -358,8 +381,6 @@ void DriverDaikin::onDedicatedPacketReceived(const std::vector<uint8_t>& buffer)
         default:
             ESP_LOGW(TAG, "Message sent to our device type %d - not registered", packetType);
     }
-        
-
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -40,6 +40,7 @@ namespace PacketType
 {
   constexpr uint8_t OPERATING_STATUS = 0x10;
   constexpr uint8_t TEMPERATURES = 0x11;
+  constexpr uint8_t SOFT_TARGET_FLOW = 0x13;
   constexpr uint8_t POLL_AUX = 0x30;
   constexpr uint8_t UNKNOWN_32 = 0x32;
   constexpr uint8_t OUTDOOR_UNIT_NAME = 0x35;
@@ -160,6 +161,12 @@ namespace TemperaturePacket
   constexpr size_t REQ_ROOM_TEMP_OFFSET     = 0 + P1P2::HEADER_SIZE;
 }
 
+// Packet Type 0x13 - Soft version DHW target and flowrate readings
+namespace SoftTargetFlowPacket
+{
+  constexpr size_t WATER_PRESSURE_OFFSET  = 6 + P1P2::HEADER_SIZE;
+  constexpr size_t FLOWRATE_OFFSET        = 8 + P1P2::HEADER_SIZE;
+}
 
 
 // Packet Type 0x38 - Operation Control (Response structure)
@@ -207,4 +214,9 @@ inline uint8_t byteFromPosition(const std::vector<uint8_t>& buffer, size_t offse
 inline bool getBit(uint8_t byte, uint8_t bitPos) {
     // Bit position must be between 0 and 7.")
     return (byte >> bitPos) & 1U;
+}
+
+inline uint16_t uint16FromPosition(const std::vector<uint8_t>& buffer, size_t pos) {
+    return (static_cast<uint16_t>(buffer[pos]) << 8) |
+            static_cast<uint16_t>(buffer[pos + 1]);
 }
