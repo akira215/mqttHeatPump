@@ -193,7 +193,7 @@ void DriverDaikin::onDataReceived(const std::vector<uint8_t>& buffer)
             return;
         }
 
-    } else if (address == Address::BROADCAST && direction == Direction::REQUEST
+    } else if (address == Address::DEVICE_ADDRESS && direction == Direction::REQUEST
                && packetType >= PacketType::POLL_AUX && packetType <= PacketType::AUX_LAST) {
         // `00 FF 3x`: the master addresses "any auxiliary controller" - the
         // enrollment dialog (`00 FF 30` answered -> master sends `00 FF 31`, ...)
@@ -318,7 +318,7 @@ void DriverDaikin::detectAvailableAddress(const std::vector<uint8_t>& buffer)
     if (_address != ADDRESS_UNKNOWN || buffer.size() < P1P2::HEADER_SIZE) {
         return; // already confirmed / malformed frame
     }
-    if (buffer[1] != Address::BROADCAST || buffer[2] != PacketType::POLL_AUX) {
+    if (buffer[1] != Address::DEVICE_ADDRESS || buffer[2] != PacketType::POLL_AUX) {
         return; // only `00 FF 30` / `40 FF 30` matter here
     }
 
@@ -338,7 +338,7 @@ void DriverDaikin::detectAvailableAddress(const std::vector<uint8_t>& buffer)
         return;
     }
 
-    _address = Address::BROADCAST;
+    _address = Address::DEVICE_ADDRESS;
     ESP_LOGI(TAG, "No answer to `00 FF 30` for %u cycles - our address is 0xFF",
              static_cast<unsigned>(ADDRESS_PROBE_CYCLES));
 }

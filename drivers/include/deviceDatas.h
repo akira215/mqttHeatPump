@@ -29,7 +29,6 @@ enum class DataKey : size_t {
     heatingOn = 0,
     roomTemperature,
     setpointTemperature,
-    heatPumpMode,
     waterPressure,
     leavingTemperature,
     outdoorTemperature,
@@ -44,7 +43,6 @@ enum class DataKey : size_t {
     dhwCurrentTemperature,
     dhwSetpointTmperature,
     errorCode,
-    debug,
     Count // Automatically tracks total number of keys
 };
 
@@ -88,7 +86,6 @@ public:
     Data<std::string>   heatingOn           {"mode/state", 0, 0, 1};       // Empty, minDelta = 0.5f
     Data<float>         roomTemperature     {"room/temperature", 0, 0, 1, 3600, 0.05f};       // Empty, minDelta = 0.5f
     Data<float>         setpointTemperature {"setpoint/state", 0, 0, 1, 3600, 0.05f};      // Empty, minDelta = 0.5f
-    Data<std::string>   heatPumpMode        {"mode/state", 0, 0, 0};             // Empty, minDelta = 0.0f
     Data<float>         waterPressure       {"pressure/state", 0, 0, 1, 3600, 0.05f};             // Empty, minDelta = 0.5f
     Data<float>         leavingTemperature  {"leavingwater/temperature", 0, 0, 1, 3600, 0.05f};   // Empty, minDelta = 0.5f
     Data<float>         outdoorTemperature  {"outdoor/temperature", 0, 0, 1, 3600, 0.05f};        // Empty, minDelta = 0.5f
@@ -103,7 +100,7 @@ public:
     Data<float>         dhwCurrentTemperature   {"dhw_current/temperature"};        // Empty, minDelta = 0.5f
     Data<float>         dhwSetpointTmperature   {"dhw_setpoint/state", 0, 0, 1, 3600, 0.05f};   // Empty, minDelta = 0.5f
     Data<int>           errorCode           {"error/code"};   // error code is 3 bytes
-    Data<std::string>   debug               {"debug/string", 0, 0, 0};     // TODEL
+
     
     // O(1) Direct-indexed array (order must match DataKey enum)
     static constexpr size_t kCount = static_cast<size_t>(DataKey::Count);
@@ -111,7 +108,6 @@ public:
         &heatingOn,
         &roomTemperature,
         &setpointTemperature,
-        &heatPumpMode,
         &waterPressure,
         &leavingTemperature,
         &outdoorTemperature,
@@ -125,8 +121,7 @@ public:
         &dhwOn,
         &dhwCurrentTemperature,
         &dhwSetpointTmperature,
-        &errorCode,
-        &debug
+        &errorCode
     }};
 
 private:
