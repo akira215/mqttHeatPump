@@ -9,6 +9,7 @@
 */
 
 #include <esp_log.h>
+#include <algorithm> // Required for std::min
 #include <numeric> // Required for std::accumulate
 #include <cmath>
 #include <cstring>
@@ -59,8 +60,9 @@ DriverAhd::~DriverAhd()
 void DriverAhd::start()
 {
     xTaskCreate(DriverAhd::uartRxTask, "DriverAhd_Task", 3072, this, 5, &_rxTaskHandle);
-   
-    printf("\e[2J\e[H");
+
+    // No terminal clear here: the ANSI escape was wiping the boot log (including
+    // the UART init lines) right after the RX task had been preempted in.
 }
 
 void DriverAhd::stop()
@@ -119,7 +121,8 @@ void DriverAhd::uartRxTask(void *pvParameters)
 {
     DriverAhd* instance = static_cast<DriverAhd*>(pvParameters);
 
-    ESP_LOGI(TAG, "UART1 RX Task started. Listening on GPIO %d...", CONFIG_UART_RX);
+    ESP_LOGI(TAG, "UART1 RX Task started. Listening on GPIO %d... (idle RX level %d)",
+                CONFIG_UART_RX, gpio_get_level(static_cast<gpio_num_t>(CONFIG_UART_RX)));
 
     uart_event_t event;
 
@@ -154,6 +157,9 @@ void DriverAhd::uartRxTask(void *pvParameters)
                         remaining -= len;
                         size_t startScan = instance->_rxIndex;
                         instance->_rxIndex += len;
+
+                        // Diagnostics counter (used by the heartbeat log)
+                        instance->_bytesRx += static_cast<size_t>(len);
 
                         // 3. Scan the newly added bytes for START_BYTE and STOP_BYTEs
                         size_t i = startScan;
@@ -224,7 +230,18 @@ void DriverAhd::uartRxTask(void *pvParameters)
         } else { // 50ms of silence on the UART line: discard any incomplete frame
             if (instance->_rxIndex > 0) {
                 ESP_LOGW(TAG, "UART RX timeout: discarding incomplete frame (%zu bytes)", instance->_rxIndex);
+                instance->_incomplete++;
                 instance->_rxIndex = 0;
+            }
+
+            // Heartbeat: proves the task is alive and tells whether anything reaches
+            // the UART at all (bytesRx stays 0 => no traffic, or a wrong RX level)
+            if (++instance->_idleTicks >= IDLE_HEARTBEAT) {
+                instance->_idleTicks = 0;
+                ESP_LOGI(TAG, "RX idle: %zu bytes, %zu frames, %zu LRC errors, %zu incomplete, RX level %d",
+                            instance->_bytesRx, instance->_framesOk, instance->_lrcErrors,
+                            instance->_incomplete,
+                            gpio_get_level(static_cast<gpio_num_t>(CONFIG_UART_RX)));
             }
         }
     } // While(1)
@@ -238,13 +255,21 @@ void DriverAhd::processFrame(size_t size)
     //printRawFrame(_data, size);
     
     buildFrame(size);
+    if (_bytes.size() < 2) { // need at least the slave address + the LRC
+        ESP_LOGW(TAG, "Frame too short (%zu bytes) - ignored", _bytes.size());
+        _incomplete++;
+        return;
+    }
     uint8_t lrc = _bytes.back();
     _bytes.pop_back(); // remove checksum
 
     if(checkSum(_bytes) != lrc){
         ESP_LOGW(TAG,"Checksum error in a frame");
+        _lrcErrors++;
         return;
     }
+
+    _framesOk++;
 
     #ifdef CONFIG_PRINT_AHD20_PACKETS
         printVectorInline(_bytes);

@@ -7,6 +7,9 @@
   This file gather the definition of the AHD20 protocol, a weather compensated controller for temperature
   regulation
 
+  Bus / protocol reference (reverse engineering notes, always kept up to date):
+  doc/ahd20Protocol.md
+
 */
 
 

@@ -11,6 +11,15 @@ The board connect to:
 
 * 4-20mA port to connect to pressure sensor on the circuit
 
+
+## Warning (changes from first PCB)
+
+Corrections has to be made on the 1st fabricated PCB:
+
+* `C12` should be changed to 1nF (was 100nF, injecting delay)
+
+* `R21` should be changed to 3.3k (was 750R, low level too high)
+
 ## Tools
 
  The design of the PCB has been done with KiCad 10.0. Particular footprint and 3D STEP file are included in the `/library` folder for sake of maintenance

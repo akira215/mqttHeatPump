@@ -5,8 +5,8 @@ Deep-reference file for the Daikin P1/P2 protocol - **lives in `doc/` since 2026
 ## Trust levels used in this file
 - **VERIFIED** - decoded in `DriverDaikin` with a `_pDatas->setByKey(...)` call and confirmed experimentally on the heat pump (Daikin ETVH16S18DA9W, Homebus P1/P2). Those offsets/bit positions are ground truth.
 - **DECLARED** - constant / offset / bitfield struct exists in `p1p2protocol.h` but no `setByKey` uses it yet. Do not treat as confirmed.
-- **OBSERVED** - only seen in the raw captures (`doc/logs/`), no decode in the driver.
-- Sources of truth: `driverDaikin.cpp` (decoding), `p1p2protocol.h` (constants), `doc/logs/*` (captured bus frames), `doc/logs/logs analysis.xlsx` (the user's spreadsheet: annotated frames for packets 10/11/12/13, image reviewed 2026-12-31 - field labels are mirrored in each packet section of this file), `doc/re Daikin protocol.md` (the user's own notes - **READ-ONLY, never edit**).
+- **OBSERVED** - only seen in the raw captures (`doc/logs Daikin/`), no decode in the driver.
+- Sources of truth: `driverDaikin.cpp` (decoding), `p1p2protocol.h` (constants), `doc/logs Daikin/*` (captured bus frames), `doc/logs Daikin/logs analysis.xlsx` (the user's spreadsheet: annotated frames for packets 10/11/12/13, image reviewed 2026-12-31 - field labels are mirrored in each packet section of this file), `doc/re Daikin protocol.md` (the user's own notes - **READ-ONLY, never edit**).
 
 ## 1. Frame format
 
@@ -104,7 +104,7 @@ abs 21 = 0x00 -> compressor/circulator/backup1/backup2 all off
 
 - `ActuatorsStatus` bit-fields are `uint8_t`: they must be `static_cast<bool>()` before `setByKey()` - a raw bit-field promotes to `int` and hits the empty `IData::setValue(const int&)` stub, so the actuators silently stayed OFF until 2026-12-31. Byte 21 = `0x09` = bit0 compressor + bit3 circulator ON.
 
-### `0x10` - spreadsheet annotations (`doc/logs/logs analysis.xlsx`, image 2026-12-31)
+### `0x10` - spreadsheet annotations (`doc/logs Daikin/logs analysis.xlsx`, image 2026-12-31)
 | Spreadsheet label | Payload byte(s) | Cross-check |
 | :--- | :--- | :--- |
 | "Mode heat" | 0 | `CONTROL_MODE` bit 0 (`01` = heating on) - matches |
@@ -166,7 +166,7 @@ Encoding = **f8.8** (`fixedPointToFloat`, 2 bytes: integer part + second byte / 
 | outside stabilized temp (payload 14-15) | 17-18 | OBSERVED only, not decoded | `07 D9` -> 7.848 degC (also `07 4F` = 7.309, `07 35` = 7.207, `05 1F` = 5.121) |
 | padding (payload 16..19) | 19-22 | - | `00 00 00 00` |
 
-### `0x11` - spreadsheet annotations (`doc/logs/logs analysis.xlsx`, image 2026-12-31)
+### `0x11` - spreadsheet annotations (`doc/logs Daikin/logs analysis.xlsx`, image 2026-12-31)
 
 | Spreadsheet label | Payload byte(s) | Values shown (must all be f8.8) |
 | :--- | :--- | :--- |
@@ -210,7 +210,7 @@ Evidence (every frame CRC-checked against `CRC_TABLE`):
 | 23:01 heating (pump stopped) | `08` circulator | `00` | `01` |
 | 23:02-03 DHW (pump stopped) | `00` | **`80`** | `00` |
 | 22:49 valve forced to DHW 19.289 -> 29.775, back to heating 31.913 | `00` during the window (was `08`) | **`80`** -> `00` | `00` -> `01` |
-| `doc/logs/2026-12-30 *` + `doc/logs/restartLog.txt` (136 cycles on disk) | `00` | `00` | `00` |
+| `doc/logs Daikin/2026-12-30 *` + `doc/logs Daikin/restartLog.txt` (136 cycles on disk) | `00` | `00` | `00` |
 | 2027-01-01 01:03 (pump producing DHW: compressor + circulator) | `09` compressor + circulator | `80` | `00` |
 | 2027-01-01 01:55 back to heating (compressor stopped) | `08` circulator | `00` | `01` |
 
@@ -266,7 +266,7 @@ Setters: `setSetpointTemperature()` (`0x36` `WriteParam::SETPOINT`), `setMode()`
 
 ### Auxiliary controller emulation (2026-12-31, `detectAvailableAddress()` + `onBroadcastRequest()` + `buildAuxAnswer()`)
 
-**Master behaviour** (`doc/logs/`, `doc/logs/restartLog.txt` + hardware 2026-12-31): every ~2 s the master polls the auxiliary controllers (`00 F0 30` -> `40 F0 30`, `00 F1 30` -> `40 F1 30`), then broadcasts `00 FF 30`, then runs the `00 00 1x` cycle.
+**Master behaviour** (`doc/logs Daikin/`, `doc/logs Daikin/restartLog.txt` + hardware 2026-12-31): every ~2 s the master polls the auxiliary controllers (`00 F0 30` -> `40 F0 30`, `00 F1 30` -> `40 F1 30`), then broadcasts `00 FF 30`, then runs the `00 00 1x` cycle.
 - At boot: INIT `80 80 xx` -> heat-pump (0x00) enumeration -> F0 poll + full enumeration (`31,32,35x14,36x4,39x13,3A,3B,3C,3Ex95`) -> F1 poll + full enumeration (`31,32,35x11,36x4,39x7,3A,3B`) -> **`00 FF 30` x 8, 200 ms apart** (the enrollment window) -> normal cycle.
 - `00 FF 30` is a **broadcast** (`Address::DEVICE_ADDRESS`), not a slot: 0 x `40 FF 30` in all captures, F0/F1 never answer it.
 - The 14-byte payload of `00 Fx 30` / `00 FF 30` is a **work-list**: byte i (0..13) = what the master wants to exchange in family `0x31+i` (verified: byte0 -> 0x31, byte4 -> 0x35, byte5 -> 0x36, byte8 -> 0x39, byte13 -> 0x3E). Boot `01 01 00 00 0F 05 00 01 0A 01 01 01 00 17`, steady `01 00 00 00 00 01 00 00 00 00 00 00 00 00`.
@@ -336,7 +336,7 @@ The notes describe the master sending `00 Fx 35` / `00 Fx 36` / `00 Fx 3A` with 
 
 **Open**: real data in `0x36` for `0x0002` (we answer all-FF except the setpoint push), the families `0x39`/`0x3B`/`0x3E` stay all-FF, `0x002B` / `0x003F` / `0x0041` / `0x0042` meaning, DHW setpoint write path (`setDhwSetpointTemperature()` still a stub - param id unknown). `setMode()` tested OK 18:35; `setDhwMode()` tested OK 18:49 (off, same trace as F0 18:40).
 
-## 8. Observed traffic (`doc/logs/`, 4 captures, ~1 Hz cycle)
+## 8. Observed traffic (`doc/logs Daikin/`, 4 captures, ~1 Hz cycle)
 
 > **Caveat (2026-12-31)**: these 4 captures were taken with the old `DriverHomebus` RX task, which
 > polled a single pending slot every 100 ms -> only **7.8-7.9 frames/s** were logged (timestamps

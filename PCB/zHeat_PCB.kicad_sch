@@ -14319,7 +14319,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "750R"
+		(property "Value" "3.3k"
 			(at 260.35 40.6399 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -23493,7 +23493,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "100nF 25V"
+		(property "Value" "1nF 25V"
 			(at 260.35 51.054 0)
 			(show_name no)
 			(do_not_autoplace no)
