@@ -21,6 +21,7 @@ dependencies.lock
 *.kicad_sch.lck
 *.kicad_pcb.lck
 **/tank_PCB-backups/
+PCB/.history/
 
 #FreeCad
 *.FCBak
@@ -31,3 +32,4 @@ dependencies.lock
 # Cline
 .clinerules/
 memory-bank/
+PCB/.history
