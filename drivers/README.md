@@ -93,8 +93,9 @@ When the master asking the slave (ID:0x03) on register `0x0001` for `0x0003` reg
 
 ## Diagnostics
 
-The ESP is a **parallel listener** on the AHD20 bus (the original controller keeps
-polling, `DriverAhd` never transmits) - so the frames show up on their own.
+The ESP is a **parallel listener** on the AHD20 <-> RCD20 bus (the AHD20 is the Modbus master
+and keeps polling the RCD20 room unit, `DriverAhd` never transmits) - so the frames show up
+on their own.
 
 `DriverAhd` logs (tag `DriverAhd`, level INFO):
 
@@ -103,17 +104,24 @@ polling, `DriverAhd` never transmits) - so the frames show up on their own.
 | `UART1 initialized at 9600 baud` | driver constructed, UART1 + GPIO 16/17 configured |
 | `UART1 RX Task started. Listening on GPIO 17... (idle RX level N)` | RX task alive; `N` = `gpio_get_level(GPIO17)` at start (**1** = idle high; `0` at boot only means a frame was on the wire at that instant) |
 | `Checksum error in a frame` | a complete `:` ... CR LF frame with a bad LRC |
+| `Non hex character in a frame (n chars) - ignored` | a frame whose payload is not ASCII hex |
 | `UART RX timeout: discarding incomplete frame (n bytes)` | bytes arrived but no CR LF within 50 ms |
 | `Frame too short (n bytes) - ignored` | a `< 2` byte frame (needs slave + LRC) |
 | `RX idle: n bytes, n frames, n LRC errors, n incomplete, RX level n` | heartbeat after 5 s without any UART event |
-| `<hh:mm:ss> \| 03 03 06 ...` (raw printf) | **a received frame** (LRC stripped) - `CONFIG_PRINT_AHD20_PACKETS` |
+| `<hh:mm:ss> \| 03 03 00 01 00 03 F6` (raw printf) | **a received frame, LRC included** - `CONFIG_PRINT_AHD20_PACKETS`; one buffered `printf` per frame |
 | `Complete frame received (n bytes)` (VERBOSE only) | same frame, with its character count |
 
 Expected on a healthy bus (verified 2027-01-01): `RX idle: 1214 bytes, 38 frames, 0 LRC
 errors, 0 incomplete, RX level 1` and the 8-frame cycle `17 / 19 / 23 / 139` characters,
-i.e. `03 03 00 01 00 03` -> `03 03 06 00 03 00 A0 00 02` -> `03 03 00 A0 00 02` ->
-`03 03 04 00 7D 07 E4` -> `03 03 00 01 00 03` -> `03 03 06 00 10 00 C8 00 1E` ->
-`03 10 00 C8 00 1E 3C <60 bytes>` -> `03 10 00 C8 00 1E` every ~1.2 s.
+i.e. `03 03 00 01 00 03 F6` -> `03 03 06 00 03 00 A0 00 02 4F` -> `03 03 00 A0 00 02 58` ->
+`03 03 04 00 7D 07 E4 8E` -> `03 03 00 01 00 03 F6` -> `03 03 06 00 10 00 C8 00 1E FE` ->
+`03 10 00 C8 00 1E 3C <60 bytes> <LRC>` -> `03 10 00 C8 00 1E 07` every ~1.2 s.
+
+Data path (2027-01-02): `uart_read_bytes` into a `std::array<char, 512>` (`_data`),
+ASCII -> bytes into `_bytes` **including the LRC** (`buildFrame`), then
+`processFrame(const std::vector<uint8_t>& frame)`: LRC = `checkSum(frame, size-1)` vs
+`frame.back()`, print, and `decodeFrame(frame)` later uses `frame[0 .. size-2]`.
+The read is bounded (`pdMS_TO_TICKS(20)`) so a short count can never block the RX task.
 
 **Note:** the IDF `uart_driver_install()` does **not** enable the framing-error
 interrupt (`UART_INTR_CONFIG_FLAG` in `esp_driver_uart/src/uart.c`), so

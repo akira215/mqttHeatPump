@@ -1,26 +1,47 @@
-# SELTRON AHD20 bus protocol - reverse engineering reference
+# SELTRON AHD20 / RCD20 bus protocol - reverse engineering reference
 
-Reverse-engineering notes for the **serial bus of the SELTRON AHD20** weather-compensated
-heating controller (compact controller for a hydraulic mixing module / underfloor heating zone).
+Reverse-engineering notes for the **serial bus between the SELTRON AHD20** weather-compensated
+heating controller (compact controller for a hydraulic mixing module / underfloor heating zone)
+and the **SELTRON RCD20** digital room unit.
 
-Equipment: <https://www.seltron.eu/en/heating-controllers-seltron/compact-weather-compensated-controller-ahd20/>
+Equipment:
+- AHD20: <https://www.seltron.eu/en/heating-controllers-seltron/compact-weather-compensated-controller-ahd20/>
+- RCD20: <https://www.seltron.eu/en/heating-controllers-seltron/digital-room-unit-rcd20/>
 
-**Scope of this file: the bus and the protocol only.** It describes what the AHD20 puts on
-the wire and what a Modbus master must send to it. It must **not** describe our own hardware,
-our firmware, our data model or our topics - those belong to `memory-bank/` and the driver
-sources. Every new protocol finding (byte, scale, address, frame, sequence) is written here.
+**Roles on this bus: the AHD20 is the Modbus MASTER, the RCD20 is the SLAVE at address `0x03`.**
+The AHD20 writes its display dataset into the RCD20 and reads the room unit's measurements back
+(§4, §6).
+
+**Scope of this file: the bus and the protocol only.** It describes what the two devices put on
+the wire. It must **not** describe our own hardware, our firmware, our data model or our topics -
+those belong to `memory-bank/` and the driver sources. Every new protocol finding (byte, scale,
+address, frame, sequence) is written here.
 
 ## Trust levels used in this file
 
-- **OBSERVED** - seen in a capture of the real bus (frame bytes below are LRC-verified).
+- **VERIFIED** - the decoded value matches an independent reference (the AHD20/RCD20 display or
+  the RCD20 header of a `logs cmts/` capture). Those registers/fields are ground truth.
+- **OBSERVED** - seen in a capture of the real bus (frame bytes below are LRC-verified), meaning
+  not confirmed.
 - **INFERRED** - deduced from an observed value (scale, unit, order of the sequence).
 - **OPEN** - hypothesis, not confirmed yet.
 - Sources of the knowledge:
+  - **`doc/docs SELTRON/`** - the manufacturer documentation: `01MC060633_AHD20_Seltron_EN_Book.pdf`
+    (AHD20 manual), `01MC0608XX_Sobna-enota-RCD20-EN-Dolgo-navodilo.pdf` (RCD20 manual),
+    `Tehnicni_list_AHD_EN.pdf` and `Technical_Data_Sheet_RCD20_EN.pdf` (data sheets).
+    The RCD20 data sheet states "**Connection: Modbus, wire connection**" and "**Power supply:
+    12 V DC, bus line**"; "Max. number of room units on AHD = **1**".
   - **`doc/logs ahd20/`** - the reference captures (June 2026, ESP32 UART logger, `Main_app`):
     `10ms.txt` (40 s, 250+ frames, all LRC valid), `5ms.txt` (100 frames), the settings sweep
     (`20ms*`, `parity even/odd`, `parity none 2 stops`, `data bits max`, `After reconfig 10ms no 8N1`),
     the derived `*_processed.txt` / `*_spaced.txt`, `process_hex.py` (raw dump -> one frame per line)
     and `decode/2026-06-04 Decode.ods`. **Only the 8N1 + ~10 ms framing-timeout run decodes cleanly.**
+  - **`doc/logs ahd20/logs cmts/`** - captures with a **header** written by the installer describing
+    the state at the time of the capture (see `memory-bank/systemPatterns.md`): `Tr` (room
+    temperature read from the RCD20), `setpoint`, French date/time, `T4` (return water), `T3`
+    (heat source / boiler), `T2` (outdoor), `T1` (leaving water of the underfloor circuit),
+    `Pump` (on/off) and `3-way` (valve position 0..8, 0 = closed, 8 = fully open = hot water
+    straight to the underfloor, return not mixed). Those headers are what makes a decode VERIFIED.
   - `drivers/README.md` (historical notes), `drivers/include/ahd20protocol.h` and the dead decode
     path in `drivers/driverAhd.cpp` (provenance only - the implementation is not described here).
 
@@ -28,10 +49,11 @@ sources. Every new protocol finding (byte, scale, address, frame, sequence) is w
 
 | Property | Value | Trust |
 | :--- | :--- | :--- |
-| Topology | 2-wire pair, one **master** polls one **slave** (address `0x03`); single shared half-duplex wire (a node drives the pair low, the pair is pulled up) | OBSERVED |
+| Topology | 2-wire pair, the **AHD20 master** polls the **RCD20 slave** (address `0x03`); single shared half-duplex wire | OBSERVED |
+| Bus also carries the supply | The pair powers the room unit ("12 V DC, bus line" in the RCD20 data sheet) | VERIFIED (data sheet) |
 | Polarity | **Polarity-insensitive**: the two wires may be swapped | OBSERVED (the pair is rectified before the receiver) |
 | Idle state | Line **idle high** (mark), start bit = falling edge | OBSERVED |
-| Signalling level | about **+12 V** (bus level, not a logic-level UART) | INFERRED |
+| Signalling level | **11.2 V peak-to-peak measured** on the bus pair (12 V bus line) | OBSERVED |
 | Bit rate | **9600 baud** - 1 bit = 104.2 us, **1 character (8N1) = 1042 us** | OBSERVED (captures decode cleanly AND the character cell was measured on the wire) |
 | Character format | **8N1** (8 data bits, no parity, 1 stop) | OBSERVED (the `parity even/odd`, `2 stops`, `data bits max` runs do not decode) |
 | Direction | Half duplex: a request is followed by one answer, never overlapping | OBSERVED |
@@ -81,8 +103,9 @@ Register addresses and register values are **big-endian** (high byte first):
 
 ## 4. The register-pointer mechanism (the core of the dialog)
 
-The AHD20 does not use a fixed register map. It keeps a **pointer** that tells the master
-what to do next, and the master has to ask for it after every exchange.
+The **RCD20 (slave `0x03`)** does not use a fixed register map. It keeps a **pointer** that
+tells the **AHD20 (master)** what to do next, and the master has to ask for it after every
+exchange. (Below: "master" = AHD20, "slave" = RCD20.)
 
 **Pointer register = `0x0001`, requested with a count of 3 registers.**
 
@@ -158,72 +181,132 @@ Notes on the answer of a read:
 - In every captured cycle the slave announced **only** these two operations
   (`03 00 A0 00 02` and `10 00 C8 00 1E`, 31 times each).
 
-## 6. Register map
+## 6. Register map (RCD20 registers, slave `0x03`)
 
-### Pointer and read block (read every cycle)
+**Every address below is a register of the RCD20** (the slave). The AHD20 (master) **reads**
+`0x0001` and `0x00A0`/`0x00A1`, and **writes** the 30-register display block `0x00C8`..`0x00E5`.
+Modbus framing: big-endian u16 per register, `0x03` read / `0x10` write (§2, §3).
 
-| Address | Size | Value / unit | Meaning | Trust |
-| :--- | :--- | :--- | :--- | :--- |
-| `0x0001` | 3 regs (read) | `[func][addr][count]` | **pointer**: the operation the slave wants next (§4) | OBSERVED |
-| `0x00A0` | 1 reg | `0x007D` (125) in every captured frame | unknown, constant | OPEN |
-| `0x00A1` | 1 reg | `0x091A` = 2330 = **23.30 degC** (June) · `0x07E4` = 2020 = **20.20 degC** (2027-01) · `0x09BA` = 24.90 degC (older) | ambient (room) temperature, **degC x 100** | INFERRED |
-
-### Write block `0x00C8` .. `0x00E5` (30 registers, written every cycle)
-
-Observed over 30 consecutive cycles (`10ms` capture) and 12 cycles (`5ms` capture):
-
-| Address | Value | Note | Trust |
+| Register | Description of content | Value format | Certainty |
 | :--- | :--- | :--- | :--- |
-| `0x00C8` | `0x00DE` (222) | static | OBSERVED |
-| `0x00C9` | `0x0065` (101) | static | OBSERVED |
-| `0x00CA` | `0x7222` / `0x7223` / `0x7220` (June) · `0x922D` (2027-01) | varies | OBSERVED |
-| `0x00CB` | `0x0802` (2050) | static, same value as `0x00D1` (20.50 degC ?) | OBSERVED, meaning OPEN |
-| `0x00CC` | `0x0000` | static | OBSERVED |
-| `0x00CD` | `0x07D0` (2000) | static | OBSERVED |
-| `0x00CE` | `0x0000` | static | OBSERVED |
-| `0x00CF` | `0x0100` (256) | static | OBSERVED |
-| `0x00D0` | `0x0000` | static | OBSERVED |
-| `0x00D1` | `0x0802` (2050) | static, same as `0x00CB` | OBSERVED |
-| `0x00D2` | `0x0000` | static | OBSERVED |
-| `0x00D3` | `0x06A4` (1700) | static | OBSERVED |
-| `0x00D4` | `0x0000` | static | OBSERVED |
-| `0x00D5` | `0x5C5C` | static (two bytes `5C` `5C`) | OBSERVED |
-| `0x00D6` | `0x0000` | static | OBSERVED |
-| `0x00D7` | `0x0000` | static | OBSERVED |
-| `0x00D8` | `0x04B0` (1200) | static | OBSERVED |
-| `0x00D9` | `0x0000` | static | OBSERVED |
-| `0x00DA` | `0x0000` | static | OBSERVED |
-| `0x00DB` | `0x0000` | static | OBSERVED |
-| `0x00DC` | `000F 0401 0302 0B03 0604 0005 0006 ...` (June) · `000A … 000F 0401 0302 0B03 0604 0005` (2027-01) | **counter + flags**: low byte counts `01..0F` (wraps `0F -> 01`), high byte changes with the wrap (`04 03 0B 06 00 01`) - same pattern in both captures | OBSERVED |
-| `0x00DD` | June: `0000 0640 0884 088E 091A 0BC2 EC78` (`5ms` also `064A`) · 2027-01: `07E4 0AE6 0B4C 0302 0FE6 0A28 EC78` | signed **degC x 100**: 23.30 / 27.90 / 28.92 / 7.70 / 40.70 / 26.00, `0xEC78` = -50.00 degC sentinel (most cycles) | INFERRED scale, meaning OPEN |
-| `0x00DE` | June: `0000 0190 0640 0802 EC78` · 2027-01: `0802 0B4C 029E 0D40 EC78` | signed **degC x 100**: 4.00 / 20.50 / 28.92 / 6.70 / 33.92, `0xEC78` = -50.00 sentinel | INFERRED scale, meaning OPEN |
-| `0x00DF` | `0x0601` (1537) | static | OBSERVED |
-| `0x00E0` | `0x2000` (8192) | static | OBSERVED |
-| `0x00E1` | `0x0001` | static | OBSERVED |
-| `0x00E2` | `0x0258` (600) | static | OBSERVED |
-| `0x00E3` | `0x0000` | static | OBSERVED |
-| `0x00E4` | `0x0604` (1540) in June · `0x0101` in 2027-01 | static per capture, changed between them | OBSERVED |
-| `0x00E5` | `0x001A` (26) in June · `0x001B` in 2027-01 | static per capture, changed between them | OBSERVED |
+| `0x0001` | **Pointer**: read 3 regs by the AHD20 → the RCD20 answers the next operation (`[next function][next start address][next count]`) | 3 × u16: func `0x03`/`0x10`, address, count | **VERIFIED** |
+| `0x00A0` | Constant `0x007D` (125) in every capture — status/flag? | u16 | OBSERVED, meaning OPEN |
+| `0x00A1` | **Tr** = room temperature measured by the RCD20 | u16, **0.01 degC** (`0x0802` = 20.50, `0x07E4` = 20.20) | **VERIFIED** (header + slot `0x0D` echo) |
+| `0x00C8` | `0x00DE` (222), constant in all captures | u16 | OBSERVED / OPEN |
+| `0x00C9` | `0x0065` (101), constant | u16 | OBSERVED / OPEN |
+| `0x00CA` | `7222`/`7223`/`7220` (June) · `922D` (17:59) · `960F` (22:28, 3-way 1) · `970F` (23:28, 3-way 3.9) | u16 bitfield | OBSERVED / OPEN (only bit 8 changed when the valve moved - see the verified captures) |
+| `0x00CB` | `0x0802` = **20.50 degC** = setpoint | u16, 0.01 degC | value **VERIFIED**, role vs `0x00D1` OPEN |
+| `0x00CC` | `0x0000` | u16 | OBSERVED |
+| `0x00CD` | `0x07D0` = 2000 (20.00 degC or 20:00) | u16 | OBSERVED / OPEN |
+| `0x00CE` | `0x0000` | u16 | OBSERVED |
+| `0x00CF` | `0x0100` | u16 or 2 × u8 | OBSERVED / OPEN |
+| `0x00D0` | `0x0000` | u16 | OBSERVED |
+| `0x00D1` | `0x0802` = 20.50 degC (same value as `0x00CB`) | u16, 0.01 degC | value **VERIFIED**, role OPEN |
+| `0x00D2` | `0x0000` | u16 | OBSERVED |
+| `0x00D3` | `0x06A4` = 1700 | u16 | OBSERVED / OPEN |
+| `0x00D4` | `0x0000` | u16 | OBSERVED |
+| `0x00D5` | `0x5C5C` | u16 or 2 × u8 (`5C`,`5C`) | OBSERVED / OPEN |
+| `0x00D6`, `0x00D7` | `0x0000` | u16 | OBSERVED |
+| `0x00D8` | `0x04B0` = 1200 | u16 | OBSERVED / OPEN |
+| `0x00D9`–`0x00DB` | `0x0000` | u16 | OBSERVED |
+| `0x00DC` | **`[flags u8][slot u8]`** — the slot selector for `0x00DD`/`0x00DE` (see the slot table below) | 2 × u8: flags = per-slot code (`04`/`03`/`0B`/`06`/`01`/`00`), slot = 1..15 | **VERIFIED** (identical in 3 captures) |
+| `0x00DD` | **Measured temperature** of the selected slot — the "Measured temperature" line of the AHD20 display (manual p. 11) | s16, **0.01 degC** (`0xEC78` = −50.00 = not connected) | **VERIFIED** (T1–T4 + TR match the display) |
+| `0x00DE` | **Requested or calculated temperature** of the selected slot — the "Requested or calculated temperature" line of the display (manual p. 11) | s16, **0.01 degC** | meaning **VERIFIED** (slot `0x0D` = room setpoint 20.50; slot `0x01` = 27.88 = the calculated stand-pipe temperature); which computed value for slots `0x02`/`0x03` OPEN |
+| `0x00DF` | `0x0601` (June, 17:59) · `0x0600` (22:28) — one bit flipped | u16 bitfield | OBSERVED / OPEN |
+| `0x00E0` | `0x2000` | u16 | OBSERVED / OPEN |
+| `0x00E1` | `0x0001` | u16 | OBSERVED / OPEN |
+| `0x00E2` | `0x0258` = 600 | u16 | OBSERVED / OPEN |
+| `0x00E3` | `0x0000` | u16 | OBSERVED |
+| `0x00E4` | `0x0604` (June) · `0x0101` (Jan) | 2 × u8 | OBSERVED / OPEN |
+| `0x00E5` | `0x001A` (June) · `0x001B` (Jan) | u16 | OBSERVED / OPEN |
 
-- Temperatures are **16-bit signed values in 0.01 degC units** (`2330` = 23.30 degC,
-  `0xEC78` = -5000 = **-50.00 degC**).
-- The master writes the **whole 30-register block every cycle**, even when nothing changed.
-- `0x00DD` / `0x00DE` are **temperature measurements** (signed 0.01 degC) that change from
-  cycle to cycle; they often carry a value the master has just polled: in the 2027-01 capture
-  `0x00DD = 0x07E4` is exactly the `0x00A1` ambient of the same cycle and `0x00DE = 0x0802`
-  is the `0x00CB`/`0x00D1` value; when no probe is present they hold the `0xEC78` (-50.00)
-  sentinel.
+### Slot map (`0x00DC` low byte → what `0x00DD` / `0x00DE` hold)
+
+The AHD20 refreshes **one slot per write** (one write every ~1.14 s, 16 slots per sequence) →
+every temperature is refreshed every **~18 s**.
+
+| Slot | Description of content | Value format | Certainty |
+| :---: | :--- | :--- | :--- |
+| `0x01` | **T1** — supply / stand-pipe (leaving water), after pump R1 | `0xDD` measured / `0xDE` requested-calculated, s16 0.01 degC (flags `0x04`) | **VERIFIED** (28.40 vs header T1 28.4; `0xDE` 27.88 = the calculated stand-pipe temperature) |
+| `0x02` | **T2** — outdoor | `0xDD` / `0xDE`, s16 0.01 degC (flags `0x03`) | **VERIFIED** (7.90 vs header T2 8); which calculated value in `0xDE` OPEN |
+| `0x03` | **T3** — heat source (boiler / heat pump) | `0xDD` / `0xDE`, s16 0.01 degC (flags `0x0B`) | **VERIFIED** (40.80 vs header T3 41); which calculated value in `0xDE` OPEN |
+| `0x04` | **T4** — return pipe (optional sensor) | `0xDD` / `0xDE`, s16 0.01 degC (flags `0x06`) | **VERIFIED** (26.50 vs header T4 26.6, `0xDE` = −50.00 no calculated value) |
+| `0x0D` | **TR** — room temperature (the AHD20 echoes the value it read from the RCD20, `0x00A1`) + the **room setpoint** in `0xDE` | `0xDD` / `0xDE`, s16 0.01 degC (flags `0x01`) | **VERIFIED** (equals `0x00A1`; `0xDE` = 20.50 = setpoint) |
+| `0x05`–`0x0C`, `0x0E`, `0x0F` | unused | `0xEC78` = −50.00 (flags `0x00`) | OBSERVED |
+
+Per the AHD20 manual (p. 11, "Basic screens") the symbols mean: **T1..T4** = temperature measured
+by sensors T1..T4, **TR** = temperature measured by a room sensor or room unit, **TA** = outdoor
+temperature obtained through the bus, **TQ** = heat source temperature obtained through the bus;
+and every temperature item is displayed as **"Measured temperature"** (`0x00DD`) plus
+**"Requested or calculated temperature"** (`0x00DE`).
+
+**This installation runs AHD20 hydraulic scheme 360** ("Heating circuit", manual p. 65; parameter
+**S1.1**, setting range `360 ÷ 360b`, default 360):
+
+| Sensor | Position in scheme 360 (p. 65) | Terminals | Mandatory | Slot |
+| :---: | :--- | :---: | :--- | :---: |
+| **T1** | supply / stand-pipe, after the pump `R1` | 1 / 2 | yes | `0x01` |
+| **T2** | outdoor wall sensor | 3 / 4 | yes | `0x02` |
+| **T3** | on the heat source (boiler / heat pump) | 5 / 6 | yes | `0x03` |
+| **T4** | on the return pipe | 7 / 8 | **optional** | `0x04` |
+| **TR** | wired room unit (RCD20) | 11 / 12 | — | `0x0D` |
+
+plus pump `R1` (supply), mixing valve `M+`/`M-` (between source and supply/return), 230 VAC.
+Scheme 360 shows **no BUS device** (the BUS arrow only appears in 360b) and all four Pt1000
+sensors wired - which is why slots `0x01`..`0x04` + `0x0D` are the populated ones.
+Manual p. 59: "sensor function depends on the hydraulic diagram and setup"; **T4 can also be an
+AUX external-actuation input** (parameter S1.9) - then slot `0x04` is not a temperature any more.
+
+### Verified captures (`doc/logs ahd20/logs cmts/`)
+
+Two captures with an installer header; **all four T values, Tr and the setpoint match**:
+
+| Capture | Tr | setpoint | T1 | T2 | T3 | T4 | Pump | 3-way | `0x00A1` | `0x00CB`/`0x00D1` | `0x00CA` |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :---: | ---: | ---: | ---: | :---: |
+| `2027-01-01-22h291` | 20.6 | 20.5 | 28.4 | 8 | 41 | 26.6 | on | 1 | 20.50 | 20.50 | `960F` |
+| `2027-01-01-23h31` | 20.4 | 20.5 | 27.2 | 7.6 | 37 | 25.4 | on | **3.9** | 20.30 | 20.50 | `970F` |
+
+Slots read in each capture (`0x00DD` measured / `0x00DE` requested-calculated):
+
+| Slot | 22h29 | 23h31 |
+| :---: | :--- | :--- |
+| `0x01` T1 | 28.40 / 27.88 | **27.20 / 28.67** |
+| `0x02` T2 | 7.90 / 7.20 | **7.60 / 7.26** |
+| `0x03` T3 | 40.80 / 32.88 | **36.80 / 33.67** |
+| `0x04` T4 | 26.50 / −50.00 | **25.40 / −50.00** |
+| `0x0D` TR | 20.50 / 20.50 | **20.30 / 20.50** |
+
+Note the `0x00DE` value sits **above** the measurement in the second capture (T1 27.20 measured /
+28.67 calculated) and **below** it in the first (28.40 / 27.88) - consistent with a control target
+the mixing valve regulates around.
+
+**3-way valve position: not found on the bus (so far).** Between the two captures the valve moved
+`1 -> 3.9` and the only register that changed is `0x00CA` (`960F` -> `970F`, i.e. **bit 8 only**);
+no value `3.9`, `39` or `4` appears anywhere in the 30-register block. So either the position is
+not transmitted, or it is encoded in `0x00CA` as a flag (not as a number). More captures while the
+valve moves are needed.
+
+- Temperatures are **16-bit signed values in 0.01 degC units** (`0xEC78` = -5000 = **-50.00 degC**
+  = "not connected").
+- The AHD20 writes the **whole 30-register block every cycle** (~1.14 s), refreshing **one slot
+  per write** (`0x00DC`) → each temperature is refreshed every **~18 s**.
+- **The block is the RCD20's display dataset.** The room unit can be programmed to display
+  different items and the AHD20 hydraulic scheme decides which of T1..T4 exist, so **the content
+  of the block may change** between installations/configurations: an unknown slot or an unknown
+  static register must be logged, never assumed.
+- The AHD20 echoes back what it read: `0x00A1` (Tr) reappears as slot `0x0D`'s value and the
+  setpoint (`0x00CB`/`0x00D1`) as slot `0x0D`'s second value.
 - Each block is read/written **in one Modbus transaction** (no per-register access).
 
 ## 7. Frame length / bus behaviour notes
 
 - **Long frames exist**: the `0x10` write is **68 bytes = 139 characters** on the wire
   (~145 ms at 9600 baud) - it asks for a 30-register block, so a receiver must accumulate
-  across its FIFO depth (the AHD20 logger needed a >120-byte read for this frame).
+  across its FIFO depth (a >120-byte read is needed for this frame).
 - Modbus ASCII has no length field: the frame ends with `CR LF`; between two frames there is
   an idle gap on the line (**>= 20 ms** observed).
-- The slave answers every request of the master; there is **no unsolicited traffic** from the
-  AHD20 (it never speaks unless polled).
+- **The AHD20 (master) drives the whole dialog**; the RCD20 (slave) only answers - there is no
+  unsolicited traffic.
 - Slave address `0x03` in every answered frame. A few frames addressed to other slaves appear
   just before a normal pointer poll - `0A 03 00 01 00 03 EF`, `14 03 00 01 00 03 E5` and
   `80 03 10 00 00 03 6A` (3-4 of 251 frames in June, 3 of 108 in 2027-01 - **all with a valid
@@ -234,24 +317,36 @@ Observed over 30 consecutive cycles (`10ms` capture) and 12 cycles (`5ms` captur
 
 1. ~~Bit rate and character format~~ - **resolved**: **9600 baud, 8N1** (§1); the receiver
    needs ~10 ms of inter-frame silence to split the frames.
-2. **Semantics of the `0x00C8` block**: which register is what. Candidates from the values:
-   `0x00CB`/`0x00D1` = 20.50 degC setpoints, `0x00D3` 17.00 / `0x00D8` 12.00 / `0x00E2` 6.00 /
-   `0x00E4` (15.40 in June, `0x0101` in 2027-01) (setpoints or times?), `0x00C8` 222 /
-   `0x00C9` 101 / `0x00CF` 0x0100 / `0x00D5` 0x5C5C / `0x00DF` 0x0601 / `0x00E0` 0x2000 /
-   `0x00E1` 1 / `0x00E5` (26 in June, 27 in 2027-01) = bitfields or identifiers. A capture with
-   a **changed setting** would identify them.
-3. **`0x00DC`**: low byte = sequence counter `01..0F`, high byte = flags - which flags?
-4. **`0x00DD` / `0x00DE`**: two signed 0.01 degC measurements (they vary 6.70 .. 40.70 degC and
-   hold `0xEC78` = -50.00 when nothing is connected) - which probe is which?
-5. **`0x00A0`** = constant 125 (`0x007D`) - status bitfield? firmware version?
-6. **Frames to other addresses** (`0x0A`, `0x14`, `0x80`, 3-4 per 251, **valid LRC in both
-   captures**) - another slave on the bus being polled? Why is it never answered?
-   (`80 03 10 00 00 03` does not even match the `0x0001 / x3` pointer pattern.)
-7. **Pointer cadence**: always `read 0x00A0 x2` / `write 0x00C8 x30` in the captures - how does
+2. **State registers**: the pump on/off, the **3-way valve position 0..8** and the "global
+   state" the RCD20 displays must be in the static registers - candidates `0x00CA`
+   (`7222`/`922D`/`960F`/`970F`), `0x00DF` (`0601` -> `0600`), `0x00C8` (222), `0x00C9` (101).
+   **The valve position is not found yet**: moving it `1 -> 3.9` changed only `0x00CA` bit 8 and
+   no register holds 3.9/39/4 - either it is not transmitted or `0x00CA` carries a flag. Need a
+   capture while the valve is **moving** / at 0 / at 8 and one with the **pump off**.
+3. **Configuration constants** `0x00CD` 2000, `0x00D3` 1700, `0x00D8` 1200, `0x00E2` 600,
+   `0x00E4`/`0x00E5`, `0x00CF` 0x0100, `0x00D5` 0x5C5C, `0x00E0` 0x2000, `0x00E1` 1 - probably
+   AHD20 settings (setpoints / time program / P-S-F parameters, per the manual). Need a capture
+   after a **setting change**.
+4. **`0x00DE` (requested or calculated temperature)**: meaning **VERIFIED** (manual p. 11), and it
+   is the room setpoint for slot `0x0D` and the calculated stand-pipe temperature for slot `0x01`.
+   Still OPEN: **which** computed value for slot `0x02` (outdoor: damped/filtered?) and slot
+   `0x03` (source: 32.88 vs 40.80 measured). Slot `0x04` = `0xEC78` (none). Need a capture where
+   T2/T3 move a lot.
+5. **`0x00CB` vs `0x00D1`**: both hold the setpoint (20.50 degC) - which is the active setpoint
+   (comfort/reduced/time program?) is unknown. Need a capture after a **setpoint change**.
+6. **`0x00DC` high byte** = per-slot code (`04` T1, `03` T2, `0B` T3, `06` T4, `01` TR, `00`
+   unused) - a "display item" id for the RCD20? Confirmed constant across 3 captures, meaning OPEN.
+7. **`0x00A0`** = constant 125 (`0x007D`) - status bitfield? firmware version?
+8. **Frames to other addresses** (`0x0A`, `0x14`, `0x80`, 3-4 per 251, **valid LRC in both
+   captures**) - the manual's BUS (several AHD/WDC/WXD/KXD controllers) would be a candidate,
+   but scheme 360 has no BUS device in this installation, so they stay unexplained; never
+   answered (`80 03 10 00 00 03` does not even match the `0x0001 / x3` pointer pattern).
+9. **Pointer cadence**: always `read 0x00A0 x2` / `write 0x00C8 x30` in the captures - how does
    the slave react to a master that skips the pointer question, or writes a block it did not
    announce?
-8. **Timing tolerances**: the slave answered every request within 20-40 ms; the real minimum
-   inter-frame gap and the answer timeout are unknown.
-9. Other functions (`0x06` single write, `0x04` input registers, error answers) have never been
-   seen - probably not used.
+10. **Timing tolerances**: the slave answered every request within 20-40 ms; the real minimum
+    inter-frame gap and the answer timeout are unknown.
+11. Other functions (`0x06` single write, `0x04` input registers, error answers) have never been
+    seen - probably not used.
+
 

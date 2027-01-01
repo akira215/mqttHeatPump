@@ -10,6 +10,7 @@
 
 #include <esp_log.h>
 #include <algorithm> // Required for std::min
+#include <cstdio>    // Required for printf / snprintf
 #include <numeric> // Required for std::accumulate
 #include <cmath>
 #include <cstring>
@@ -23,7 +24,7 @@
 static const char *TAG = "DriverAhd";
 QueueHandle_t DriverAhd::uart_event_queue = nullptr;
 
-DriverAhd::DriverAhd() : _data(UART1_BUFFER_SIZE)
+DriverAhd::DriverAhd()
 {
     _bytes.reserve(UART1_BUFFER_SIZE/2);
 
@@ -78,7 +79,7 @@ void DriverAhd::stop()
 
 void DriverAhd::sentBytes(const std::vector<uint8_t>& bytes) 
 {
-    uint8_t chk = checkSum(bytes);
+    uint8_t chk = checkSum(bytes, bytes.size());
     std::vector<char> toSend;
     toSend.reserve(1 + (bytes.size() * 2) + 4); // 1 start byte 2 checksum 2 stops
     
@@ -136,6 +137,7 @@ void DriverAhd::uartRxTask(void *pvParameters)
                 {
                     size_t remaining = event.size;  // Hardware RX FIFO buffer is 128 bytes (triggering at 120 bytes)
                                                     // Our frame are greater, so we need to accumulate
+                    char *const buf = instance->_data.data();
 
                     while (remaining > 0) {
                         // 1. Check how much room is left in _data
@@ -146,9 +148,12 @@ void DriverAhd::uartRxTask(void *pvParameters)
                             availableSpace = instance->_data.size();
                         }
 
-                        // 2. Read directly into _data at the current offset
+                        // 2. Read directly into _data at the current offset (bounded wait: the
+                        //    event.size bytes are already in the driver ring buffer, and a short
+                        //    count must never block this task for ever)
                         size_t toRead = std::min(remaining, availableSpace);
-                        int len = uart_read_bytes(UART1_NUM, instance->_data.data() + instance->_rxIndex, toRead, portMAX_DELAY);
+                        int len = uart_read_bytes(UART1_NUM, buf + instance->_rxIndex, toRead,
+                                                    pdMS_TO_TICKS(20));
 
                         if (len <= 0) {
                             break;
@@ -165,11 +170,11 @@ void DriverAhd::uartRxTask(void *pvParameters)
                         size_t i = startScan;
                         while (i < instance->_rxIndex) {
                             // Case A: We haven't found START_BYTE yet
-                            if (instance->_data[0] != ModbusASCII::START_BYTE) {
-                                if (instance->_data[i] == ModbusASCII::START_BYTE) {
+                            if (buf[0] != ModbusASCII::START_BYTE) {
+                                if (buf[i] == ModbusASCII::START_BYTE) {
                                     // Shift everything from START_BYTE onward to index 0
                                     size_t validLen = instance->_rxIndex - i;
-                                    std::memmove(instance->_data.data(), instance->_data.data() + i, validLen);
+                                    std::memmove(buf, buf + i, validLen);
                                     instance->_rxIndex = validLen;
                                     i = 1; // Continue scanning right after START_BYTE
                                 } else {
@@ -180,17 +185,23 @@ void DriverAhd::uartRxTask(void *pvParameters)
 
                             // Case B: We have START_BYTE at index 0; check if 'i' completes the 2 stop bytes
                             if (i >= 2 &&
-                                instance->_data[i - 1] == ModbusASCII::STOP_BYTE2 &&
-                                instance->_data[i] == ModbusASCII::STOP_BYTE1) {
-                                
+                                buf[i - 1] == ModbusASCII::STOP_BYTE2 &&
+                                buf[i] == ModbusASCII::STOP_BYTE1) {
+
                                 size_t frameLen = i + 1;
                                 ESP_LOGV(TAG, "Complete frame received (%zu bytes)", frameLen);
-                                instance->processFrame(frameLen);
+                                // ASCII -> bytes into _bytes (LRC included), then check/serve it
+                                if (instance->buildFrame(frameLen)) {
+                                    instance->processFrame(instance->_bytes);
+                                } else {
+                                    ESP_LOGW(TAG, "Non hex character in a frame (%zu chars) - ignored", frameLen);
+                                    instance->_incomplete++;
+                                }
 
                                 // If extra bytes from the NEXT frame arrived in the same read, shift them to index 0
                                 size_t leftover = instance->_rxIndex - frameLen;
                                 if (leftover > 0) {
-                                    std::memmove(instance->_data.data(), instance->_data.data() + frameLen, leftover);
+                                    std::memmove(buf, buf + frameLen, leftover);
                                 }
                                 instance->_rxIndex = leftover;
                                 i = 0; // Restart scan on the shifted leftover bytes
@@ -200,7 +211,7 @@ void DriverAhd::uartRxTask(void *pvParameters)
                         }
 
                         // If the entire buffer had no START_BYTE at all, discard it so _rxIndex stays 0
-                        if (instance->_rxIndex > 0 && instance->_data[0] != ModbusASCII::START_BYTE) {
+                        if (instance->_rxIndex > 0 && buf[0] != ModbusASCII::START_BYTE) {
                             instance->_rxIndex = 0;
                         }
                     }
@@ -250,21 +261,17 @@ void DriverAhd::uartRxTask(void *pvParameters)
     vTaskDelete(NULL);
 }
 
-void DriverAhd::processFrame(size_t size)
+void DriverAhd::processFrame(const std::vector<uint8_t>& frame)
 {
-    //printRawFrame(_data, size);
-    
-    buildFrame(size);
-    if (_bytes.size() < 2) { // need at least the slave address + the LRC
-        ESP_LOGW(TAG, "Frame too short (%zu bytes) - ignored", _bytes.size());
+    // frame = every ASCII interpreted byte of the frame, LRC included
+    if (frame.size() < 2) { // need at least the slave address + the LRC
+        ESP_LOGW(TAG, "Frame too short (%zu bytes) - ignored", frame.size());
         _incomplete++;
         return;
     }
-    uint8_t lrc = _bytes.back();
-    _bytes.pop_back(); // remove checksum
 
-    if(checkSum(_bytes) != lrc){
-        ESP_LOGW(TAG,"Checksum error in a frame");
+    if (checkSum(frame, frame.size() - 1) != frame.back()) {
+        ESP_LOGW(TAG, "Checksum error in a frame");
         _lrcErrors++;
         return;
     }
@@ -272,30 +279,34 @@ void DriverAhd::processFrame(size_t size)
     _framesOk++;
 
     #ifdef CONFIG_PRINT_AHD20_PACKETS
-        printVectorInline(_bytes);
+        printVectorInline(frame); // includes the LRC
     #endif
-    //sentBytes(_bytes); // to debug sendBytes
-    //decodeFrame();
+    //sentBytes(frame); // to debug sendBytes
+    //decodeFrame(frame); // decodeFrame() uses frame[0 .. size-2], the last byte is the LRC
 
 }
 
-void DriverAhd::buildFrame(size_t size)
+bool DriverAhd::buildFrame(size_t size)
 {
-    // start and stops are not excluded and each pair of ascii
-    // is interpreted as a byte
-
-    _bytes.clear(); 
-    // Loop through the vector in pairs, ignoring start and 2 stops
-    for (size_t i = 1; i < size - 3; i += 2) {
-
-        uint8_t high_nibble = hex_to_val(_data[i]);
-        uint8_t low_nibble = hex_to_val(_data[i + 1]);
-            
-        // Combine the two 4-bit values into a single 8-bit byte
-        uint8_t byte_val = (high_nibble << 4) | low_nibble;
-        _bytes.push_back(byte_val);
+    // Frame layout in _data: ':' + 2 ASCII hex chars per byte + CR LF
+    // -> (size - 3) / 2 bytes, LRC included
+    if (size < 5) {
+        _bytes.clear();
+        return false;
     }
+    const size_t nBytes = (size - 3) / 2;
+    _bytes.resize(nBytes);
 
+    for (size_t i = 0; i < nBytes; ++i) {
+        const char hi = _data[1 + 2 * i];
+        const char lo = _data[2 + 2 * i];
+        if (!isHex(hi) || !isHex(lo)) {
+            _bytes.clear();
+            return false;
+        }
+        _bytes[i] = static_cast<uint8_t>((hex_to_val(hi) << 4) | hex_to_val(lo));
+    }
+    return true;
 }
 
 void DriverAhd::decodeFrame()
@@ -391,6 +402,11 @@ uint8_t DriverAhd::hex_to_val(char ch) {
     return 0;
 }
 
+// Static
+bool DriverAhd::isHex(char ch) {
+    return (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'F') || (ch >= 'a' && ch <= 'f');
+}
+
 //Static
 char DriverAhd::val_to_hex(uint8_t val) {
     // Mask to 4 bits (0-15) for safety
@@ -401,22 +417,24 @@ char DriverAhd::val_to_hex(uint8_t val) {
 
 
 // Static
-uint8_t DriverAhd::checkSum(const std::vector<uint8_t>& bytes)
+uint8_t DriverAhd::checkSum(const std::vector<uint8_t>& bytes, size_t count)
 {
-    uint32_t sum = 0;
-    // 1. Guard against empty or 1-byte vectors
-    if (bytes.size() > 1) {
-        // 2. Accumulate from the start up to end
-        sum = std::accumulate(bytes.begin(), bytes.end(), 0);
+    if (count > bytes.size()) {
+        count = bytes.size();
     }
-
-    return (uint8_t)((-sum) & 0xFF); 
+    uint32_t sum = 0;
+    if (count > 0) {
+        sum = std::accumulate(bytes.begin(), bytes.begin() + count, 0u);
+    }
+    return (uint8_t)((-sum) & 0xFF);
 
 }
 
 // Static
 void DriverAhd::printVectorInline(const std::vector<uint8_t>& bytes) {
-    
+    static constexpr char HEX_DIGITS[] = "0123456789ABCDEF";
+    static constexpr size_t LINE_SIZE = 240; // "DD " per byte + header + margin
+
     time_t       now;
     struct tm    timeinfo;
     // Get the current system time (seconds since epoch)
@@ -424,27 +442,46 @@ void DriverAhd::printVectorInline(const std::vector<uint8_t>& bytes) {
     // Convert time_t to a local tm structure
     localtime_r(&now, &timeinfo);
 
-    printf("%04d-%02d-%02d %02d:%02d:%02d | ",
-        timeinfo.tm_year + 1900,
-        timeinfo.tm_mon + 1,
-        timeinfo.tm_mday,
-        timeinfo.tm_hour,
-        timeinfo.tm_min,
-        timeinfo.tm_sec);
+    // Build the whole line and print it in one go: one printf()/write() per frame
+    // instead of one per byte (the console write is the expensive part)
+    char   line[LINE_SIZE];
+    size_t len = 0;
 
+    int hdr = snprintf(line, sizeof(line), "%04d-%02d-%02d %02d:%02d:%02d | ",
+                        timeinfo.tm_year + 1900,
+                        timeinfo.tm_mon + 1,
+                        timeinfo.tm_mday,
+                        timeinfo.tm_hour,
+                        timeinfo.tm_min,
+                        timeinfo.tm_sec);
+    if (hdr > 0 && static_cast<size_t>(hdr) < sizeof(line)) {
+        len = static_cast<size_t>(hdr);
+    }
 
     for (uint8_t byte : bytes) {
-        // %02X prints 0-15 as '00'-'0F' in uppercase hex
-        printf("%02X ", byte); 
+        if (len + 4 > sizeof(line)) {          // flush a full chunk
+            line[len] = '\0';
+            printf("%s", line);
+            len = 0;
+        }
+        line[len++] = HEX_DIGITS[byte >> 4];
+        line[len++] = HEX_DIGITS[byte & 0x0F];
+        line[len++] = ' ';
     }
-    printf("\n"); // Newline at the end
+
+    if (len + 2 > sizeof(line)) {
+        len = sizeof(line) - 2;
+    }
+    line[len++] = '\n';
+    line[len] = '\0';
+    printf("%s", line);
 }
 
 // Static
-void DriverAhd::printRawFrame(const std::vector<char>& data, size_t size)
+void DriverAhd::printRawFrame(const char* data, size_t size)
 {
     //AHD is kind of Modbus Ascii, frame shall be converted to ASCII first
-    ESP_LOGI(TAG, "Frame Converted to ASCII (%d bytes):", size);
-    ESP_LOG_BUFFER_HEX(TAG, data.data(), size );
-    //ESP_LOG_BUFFER_CHAR(TAG, data.data(), size );
+    ESP_LOGI(TAG, "Frame Converted to ASCII (%zu bytes):", size);
+    ESP_LOG_BUFFER_HEX(TAG, data, size );
+    //ESP_LOG_BUFFER_CHAR(TAG, data, size );
 }

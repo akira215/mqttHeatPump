@@ -12,6 +12,7 @@
 
 #include "driver/uart.h"
 #include "driver/gpio.h"
+#include <array>
 #include <vector>
 #include <string>
 #include "freertos/FreeRTOS.h"
@@ -27,10 +28,10 @@ class DriverAhd final
     static constexpr size_t UART1_BUFFER_SIZE = 512;
 
     static constexpr uint16_t REG_SLAVE_POINTER = 0x0001;
-    
+
     //AHD is kind of Modbus Ascii, frame shall be converted to ASCII first
-    std::vector<char>    _data;   // The raw data as read on UART
-    std::vector<uint8_t> _bytes; // Data which is interpretation of the Ascii from Raw
+    std::array<char, UART1_BUFFER_SIZE> _data {};  // The raw ASCII data as read on UART
+    std::vector<uint8_t> _bytes;  // The frame decoded from ASCII - includes the LRC
     size_t _rxIndex = 0;            // index for the UART read buffer
 
     // Diagnostics counters (sniffer health check, no functional impact)
@@ -63,18 +64,18 @@ public:
     void sentBytes(const std::vector<uint8_t>& bytes);
 
 private:
-    void processFrame(size_t size);
-    
-    void buildFrame(size_t size);
+    void processFrame(const std::vector<uint8_t>& frame);
+
+    bool buildFrame(size_t size);
     void decodeFrame();
-    
-    
+
     // Helper function to convert a single hex char to its 4-bit numeric value
     static uint8_t hex_to_val(char ch);
+    static bool isHex(char ch);
     static char val_to_hex(uint8_t val);
-    static uint8_t checkSum(const std::vector<uint8_t>& bytes);
+    static uint8_t checkSum(const std::vector<uint8_t>& bytes, size_t count);
     static void printVectorInline(const std::vector<uint8_t>& bytes);
-    static void printRawFrame(const std::vector<char>& data, size_t size);
+    static void printRawFrame(const char* data, size_t size);
 
 
 }; //class DriverAdh
