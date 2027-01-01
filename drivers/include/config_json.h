@@ -185,6 +185,16 @@ inline constexpr std::string_view JSON_DEVICE_CONFIG = R"json(
       "state_class": "measurement",
       "suggested_display_precision": 1
     },
+    "dhw_target": {
+      "platform": "sensor",
+      "name": "DHW Target",
+      "unique_id": "heat_pump_01_dhw_target",
+      "state_topic": ")json" CONFIG_TOPIC_BASE R"json(dhw_target/state",
+      "device_class": "temperature",
+      "unit_of_measurement": "°C",
+      "state_class": "measurement",
+      "suggested_display_precision": 1
+    },
     "upstair": {
       "platform": "climate",
       "name": "Underfloor heating upstair",

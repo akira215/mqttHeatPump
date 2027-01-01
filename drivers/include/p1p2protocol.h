@@ -86,9 +86,8 @@ namespace OperatingPacket
     constexpr size_t CONTROL_MODE             = 0 + P1P2::HEADER_SIZE;
     constexpr size_t DHW_POWER_STATUS         = 3 + P1P2::HEADER_SIZE;
     constexpr size_t ZONES_STATUS             = 2 + P1P2::HEADER_SIZE;
-    constexpr size_t DHW_SETPOINT_TEMPERATURE = 4 + P1P2::HEADER_SIZE;
+    constexpr size_t DHW_SETPOINT_TEMPERATURE = 4 + P1P2::HEADER_SIZE; // abs 7-8: USER DHW setpoint (integer + tenths, 37 00 = 55.0)
     constexpr size_t SETPOINT_TEMPERATURE     = 8 + P1P2::HEADER_SIZE;
-    constexpr size_t DISINFECTION_MODE        = 11 + P1P2::HEADER_SIZE;
     constexpr size_t ERROR_CODE               = 12 + P1P2::HEADER_SIZE; // 3 bytes
     constexpr size_t DEFROST_OP               = 10 + P1P2::HEADER_SIZE; 
     constexpr size_t ACTUATORS                = 18 + P1P2::HEADER_SIZE; 
@@ -116,7 +115,8 @@ namespace TimeAndStatusPacket
 // Packet Type 0x13 - Soft version DHW target and flowrate readings
 namespace SoftTargetFlowPacket
 {
-    constexpr size_t DHW_SETPOINT           = 0 + P1P2::HEADER_SIZE;
+    constexpr size_t DHW_SETPOINT           = 0 + P1P2::HEADER_SIZE; // abs 3-4: DHW target currently applied by the pump
+                                                                     // (integer + tenths), 37 00 = 55.0
     constexpr size_t WATER_PRESSURE_OFFSET  = 6 + P1P2::HEADER_SIZE;
     constexpr size_t FLOWRATE_OFFSET        = 8 + P1P2::HEADER_SIZE;
 }

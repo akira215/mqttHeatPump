@@ -42,8 +42,9 @@ enum class DataKey : size_t {
     operationMode,
     dhwOn,
     dhwCurrentTemperature,
-    dhwSetpointTmperature,
+    dhwSetpointTemperature,
     errorCode,
+    dhwTargetTemperature,
     Count // Automatically tracks total number of keys
 };
 
@@ -100,8 +101,9 @@ public:
     Data<std::string>   operationMode       {"operation/mode", 0, 0, 0};     // frost oil return 
     Data<std::string>   dhwOn               {"dhw_mode/state", 0, 0, 1}; 
     Data<float>         dhwCurrentTemperature   {"dhw_current/temperature"};        // Empty, minDelta = 0.5f
-    Data<float>         dhwSetpointTmperature   {"dhw_setpoint/state", 0, 0, 1, 3600, 0.05f};   // Empty, minDelta = 0.5f
+    Data<float>         dhwSetpointTemperature   {"dhw_setpoint/state", 0, 0, 1, 3600, 0.05f};   // Empty, minDelta = 0.5f
     Data<int>           errorCode           {"error/code"};   // error code is 3 bytes
+    Data<float>         dhwTargetTemperature {"dhw_target/state", 0, 0, 1, 3600, 0.05f}; // 0x13 p0-1: DHW target applied by the pump
 
     
     // O(1) Direct-indexed array (order must match DataKey enum)
@@ -123,8 +125,9 @@ public:
         &operationMode,
         &dhwOn,
         &dhwCurrentTemperature,
-        &dhwSetpointTmperature,
-        &errorCode
+        &dhwSetpointTemperature,
+        &errorCode,
+        &dhwTargetTemperature
     }};
 
 private:

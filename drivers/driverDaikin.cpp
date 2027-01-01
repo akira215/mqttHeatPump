@@ -121,7 +121,8 @@ void DriverDaikin::defaultState()
     _pDatas->setByKey(DataKey::valve3way,               "HEAT");
     _pDatas->setByKey(DataKey::dhwOn,                   "off");
     _pDatas->setByKey(DataKey::dhwCurrentTemperature,   0.0f);
-    _pDatas->setByKey(DataKey::dhwSetpointTmperature,   0.0f);
+    _pDatas->setByKey(DataKey::dhwSetpointTemperature,   0.0f);
+    _pDatas->setByKey(DataKey::dhwTargetTemperature,    0.0f);
         
 }
 
@@ -207,6 +208,10 @@ void DriverDaikin::onOperatingPacketReceived(const std::vector<uint8_t>& buffer,
         _pDatas->setByKey(DataKey::setpointTemperature, 
                         integerDecToFloat(buffer, OperatingPacket::SETPOINT_TEMPERATURE ));
 
+        // user DHW setpoint (0x10 payload 4-5, integer + tenths, 37 00 = 55.0)
+        _pDatas->setByKey(DataKey::dhwSetpointTemperature, 
+                        integerDecToFloat(buffer, OperatingPacket::DHW_SETPOINT_TEMPERATURE ));
+
         ActuatorsStatus actuators =  std::bit_cast<ActuatorsStatus>(
                                 byteFromPosition(buffer, OperatingPacket::ACTUATORS));
         // bit-fields are uint8_t: cast to bool, else setByKey() picks the
@@ -286,7 +291,7 @@ void DriverDaikin::onSoftTargetFlowPacketReceived(const std::vector<uint8_t>& bu
             return;
         }
 
-        _pDatas->setByKey(DataKey::dhwSetpointTmperature, 
+        _pDatas->setByKey(DataKey::dhwTargetTemperature, 
                         integerDecToFloat( buffer, SoftTargetFlowPacket::DHW_SETPOINT ));
 
         _pDatas->setByKey(DataKey::waterPressure, 
