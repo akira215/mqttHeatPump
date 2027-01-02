@@ -184,7 +184,7 @@ Notes on the answer of a read:
   `03 03 06 00 03 00 A0 00 14 3D` announces a **read of 20 registers at `0x00A0`** (count `0x14`).
   The master then asks `03 03 00 A0 00 14 46` and gets a 44-byte answer
   (`03 03 28` + 40 data bytes + LRC). That block is the room unit's **settings block**
-  (§6, "`0x00A0`..`0x00B3` settings block"). The count in the pointer answer is therefore a
+  (§6, registers `0x00A0`..`0x00B3`). The count in the pointer answer is therefore a
   per-exchange choice of the slave, not a fixed value.
 
 ### Example: the master's 30-register write, byte by byte
@@ -276,40 +276,56 @@ slot twice, §7 "A second device answering"). First occurrence of every slot:
 the 30-register display block `0x00C8`..`0x00E5`.
 Modbus framing: big-endian u16 per register, `0x03` read / `0x10` write (§2, §3).
 
-| Register | Description of content | Value format | Certainty |
-| :--- | :--- | :--- | :--- |
-| `0x0001` | **Pointer**: read 3 regs by the AHD20 → the RCD20 answers the next operation (`[next function][next start address][next count]`) | 3 × u16: func `0x03`/`0x10`, address, count | **VERIFIED** |
-| `0x00A0` | Constant `0x007D` (125) in every capture — status/flag? | u16 | OBSERVED, meaning OPEN |
-| `0x00A1` | **Tr** = room temperature measured by the RCD20 | u16, **0.01 degC** (`0x0802` = 20.50, `0x07E4` = 20.20) | **VERIFIED** (header + slot `0x0D` echo) |
-| `0x00C8` | `0x00DE` (222), constant in all captures | u16 | OBSERVED / OPEN |
-| `0x00C9` | `0x0065` (101), constant | u16 | OBSERVED / OPEN |
-| `0x00CA` | **Clock**: `value = (day << 13) | (hour << 8) | minute` — minutes in the low byte, **hour 0-23 in bits 8-12**, day counter in bits 13-15 (`960F` = day 4 22:15, `970F` = day 4 23:15, `A10E` = day 5 01:14, `A201` = day 5 02:01, `A13B` = day 5 01:59) | packed time u16 | **VERIFIED** against the `logs cmts/` header times (the AHD20 clock runs ≈ 14 min behind the logger; day counter 4 = Jan 1, 5 = Jan 2) |
-| `0x00CB` | **Requested DAY temperature** | u16, 0.01 degC (`0x0802` = 20.50, `0x0708` = 18.00, `0x0866` = 21.50) | **VERIFIED** (follows the day-setpoint changes from the RCD20 **and** from the AHD20; `0x00CD` does not) |
-| `0x00CC` | `0x0000` | u16 | OBSERVED |
-| `0x00CD` | **Requested NIGHT temperature** | u16, 0.01 degC (`0x07D0` = 20.00, `0x0708` = 18.00, `0x0802` = 20.50) | **VERIFIED** (follows the night-setpoint changes, `0x00CB` does not) |
-| `0x00CE` | `0x0000` | u16 | OBSERVED |
-| `0x00CF` | **Operating mode**: `0x0000` = **Scheduled**, `0x0100` = **Requested day**, `0x0200` = **Requested night**, `0x0300` = **Off** ("defrost only") | `[mode u8][00]` | **VERIFIED** by the mode sweep (one capture per mode) |
-| `0x00D0` | `0x0000` | u16 | OBSERVED |
-| `0x00D1` | `0x0802` = 20.50 degC — **constant in every capture**, even when day/night were 18.00, heating off, or the day setpoint changed to 21.50 from the AHD20 | u16, 0.01 degC | OBSERVED / OPEN — candidate: the **requested PARTY temperature** (manual lists one; the party was set to 20.5) |
-| `0x00D2` | `0x0000` | u16 | OBSERVED |
-| `0x00D3` | **ECO requested temperature** = 17.00 | u16, 0.01 degC (`0x06A4`) | **VERIFIED** (during ECO the "requested in force" of slot `0x0D` became 17.00) |
-| `0x00D4` | `0x0000` | u16 | OBSERVED |
-| `0x00D5` | **End time of the active user function** (party/eco): `0x5C5C` = none → **`0x1515`** for "5:15" (kept while the eco used the same end time); **`0x1717`** in the 2027-01-02 12:43 captures with **no** user function active (`0x00DF` = `0x0001`) - so the value is kept after the function ends | 2 × u8 | OBSERVED / OPEN (both readings fit `[hh][mm]` in hex: 15:15 / 17:17) |
-| `0x00D6`, `0x00D7` | `0x0000` | u16 | OBSERVED |
-| `0x00D8` | **HOLIDAY requested temperature** = 12.00 | u16, 0.01 degC (`0x04B0`) | INFERRED (the holiday was set to 12) |
-| `0x00D9` | `0x0000` | u16 | OBSERVED |
-| `0x00DA` | **HOLIDAY end date**: `0x0000` → **`0x0385`** (= 901 -> 9/01) | `[day][month]` as a decimal number | INFERRED (selected 09/01) |
-| `0x00DB` | `0x0000` | u16 | OBSERVED |
-| `0x00DC` | **`[flags u8][slot u8]`** — the slot selector for `0x00DD`/`0x00DE` (see the slot table below) | 2 × u8: flags = per-slot code (`04`/`03`/`0B`/`06`/`01`/`00`), slot = 1..15 | **VERIFIED** (identical in 3 captures) |
-| `0x00DD` | **Measured temperature** of the selected slot — the "Measured temperature" line of the AHD20 display (manual p. 11) | s16, **0.01 degC** (`0xEC78` = −50.00 = not connected) | **VERIFIED** (T1–T4 + TR match the display) |
-| `0x00DE` | **Requested or calculated temperature** of the selected slot — the "Requested or calculated temperature" line of the display (manual p. 11) | s16, **0.01 degC** | meaning **VERIFIED** (slot `0x0D` = room setpoint 20.50; slot `0x01` = 27.88 = the calculated stand-pipe temperature); which computed value for slots `0x02`/`0x03` OPEN |
-| `0x00DF` | **Active user-function flags**: **bit 3 (`0x0008`) = PARTY**, **bit 5 (`0x0020`) = ECO**; base `0x0600` in the June and the 01:27-02:27 captures, **`0x0001`** in the 2027-01-02 12:43 captures (midday, no function active) | u16 bitfield | **VERIFIED** for bits 3 and 5 (party: `0600→0608`, eco: `0608→0600→0620`); the `0x0600` base is **not** constant - OPEN (bits 9/10 may follow the time-program interval: night there, day here) |
-| `0x00E0` | `0x2000` → **`0x2001`** (**bit 0**) when HOLIDAY is selected | u16 bitfield | OBSERVED (holiday flag?) |
-| `0x00E1` | `0x0001` | u16 | OBSERVED / OPEN |
-| `0x00E2` | `0x0258` = 600 = **6.00 degC** — the frost / "heating off" requested temperature (equals slot `0x0D`'s `0xDE` while the heating was off) | u16, 0.01 degC | INFERRED (strong) |
-| `0x00E3` | `0x0000` | u16 | OBSERVED |
-| `0x00E4` | `0x0604` (June) · `0x0101` → **`0x0102`** between 23:28 and 01:28 (same window as the first setpoint change), stable afterwards | 2 × u8 | OBSERVED / OPEN (settings revision?) |
-| `0x00E5` | `0x001A` (June) · `0x001B` (Jan) | u16 | OBSERVED / OPEN |
+| Register | Block | Description of content | Value format | Certainty |
+| :--- | :--- | :--- | :--- | :--- |
+| `0x0001` | pointer (read 3) | **Pointer**: read 3 regs by the AHD20 → the RCD20 answers the next operation (`[next function][next start address][next count]`) | 3 × u16: func `0x03`/`0x10`, address, count | **VERIFIED** |
+| `0x00A0` | read 2 / read 20 | Constant `0x007D` (125) in every capture — status/flag? | u16 | OBSERVED, meaning OPEN |
+| `0x00A1` | read 2 / read 20 | **Tr** = room temperature measured by the RCD20 | u16, **0.01 degC** (`0x0802` = 20.50, `0x07E4` = 20.20) | **VERIFIED** (header + slot `0x0D` echo) |
+| `0x00A2` | read 20 | **requested DAY temperature** (mirror of `0x00CB`) | u16, 0.01 degC (`0708` = 18.00, `0802` = 20.50) | **VERIFIED** (follows the day setpoint) |
+| `0x00A3` | read 20 | HOLIDAY requested temperature (mirror of `0x00D8`) | u16, 0.01 degC (`04B0` = 12.00) | INFERRED |
+| `0x00A4` | read 20 | **requested NIGHT temperature** (mirror of `0x00CD`) | u16, 0.01 degC (`0708` = 18.00, `0802` = 20.50) | **VERIFIED** |
+| `0x00A5` | read 20 | HOLIDAY end date (mirror of `0x00DA`) | `[day][month]` (`0000` → `0385` = 9/01) | **VERIFIED** |
+| `0x00A6` | read 20 | `0x0802` = 20.50, constant (mirror of `0x00D1`) | u16, 0.01 degC | OBSERVED (party-temperature candidate) |
+| `0x00A7` | read 20 | frost / heating-off requested temperature (mirror of `0x00E2`) | u16, 0.01 degC (`0258` = 6.00) | INFERRED |
+| `0x00A8` | read 20 | **ECO requested temperature** (mirror of `0x00D3`) | u16, 0.01 degC (`06A4` = 17.00) | **VERIFIED** |
+| `0x00A9` | read 20 | **end time of the user function** (mirror of `0x00D5`) | 2 x u8 (`5C5C` = none → `1515` after the PARTY) | **VERIFIED** |
+| `0x00AA` | read 20 | `0x0000` | u16 | OBSERVED |
+| `0x00AB` | read 20 | **operating mode**: high byte = mode (`00` Scheduled, `01` Requested day, `02` Requested night, `03` Off), low byte `0x02` (mirror of `0x00CF`) | `[mode u8][02]` | **VERIFIED** (`0302` while off, `0002` = Scheduled, `0102` = Requested day) |
+| `0x00AC` | read 20 | `0x1E00`, constant | 2 x u8 | OBSERVED / OPEN |
+| `0x00AD`..`0x00AF` | read 20 | `0x0000` | u16 | OBSERVED |
+| `0x00B0` | read 20 | **clock image** `[hour u8][minute u8]` (`0114` = 01:20, `020A` = 02:10) - the same instant as `0x00CA`'s hour/minute in 7 of 8 samples | 2 x u8 | INFERRED (strong) |
+| `0x00B1` | read 20 | `0x0102`, constant (mirror of `0x00E4`) | 2 x u8 | OBSERVED |
+| `0x00B2` | read 20 | `0x001B`, constant (mirror of `0x00E5`) | u16 | OBSERVED |
+| `0x00B3` | read 20 | `0x0000` | u16 | OBSERVED |
+| `0x00C8` | write 30 | `0x00DE` (222), constant in all captures | u16 | OBSERVED / OPEN |
+| `0x00C9` | write 30 | `0x0065` (101), constant | u16 | OBSERVED / OPEN |
+| `0x00CA` | write 30 | **Clock**: `value = (day << 13) \| (hour << 8) \| minute` — minutes in the low byte, **hour 0-23 in bits 8-12**, day counter in bits 13-15 (`960F` = day 4 22:15, `970F` = day 4 23:15, `A10E` = day 5 01:14, `A201` = day 5 02:01, `A13B` = day 5 01:59) | packed time u16 | **VERIFIED** against the `logs cmts/` header times (the AHD20 clock runs ≈ 14 min behind the logger; day counter 4 = Jan 1, 5 = Jan 2) |
+| `0x00CB` | write 30 | **Requested DAY temperature** | u16, 0.01 degC (`0x0802` = 20.50, `0x0708` = 18.00, `0x0866` = 21.50) | **VERIFIED** (follows the day-setpoint changes from the RCD20 **and** from the AHD20; `0x00CD` does not) |
+| `0x00CC` | write 30 | `0x0000` | u16 | OBSERVED |
+| `0x00CD` | write 30 | **Requested NIGHT temperature** | u16, 0.01 degC (`0x07D0` = 20.00, `0x0708` = 18.00, `0x0802` = 20.50) | **VERIFIED** (follows the night-setpoint changes, `0x00CB` does not) |
+| `0x00CE` | write 30 | `0x0000` | u16 | OBSERVED |
+| `0x00CF` | write 30 | **Operating mode**: `0x0000` = **Scheduled**, `0x0100` = **Requested day**, `0x0200` = **Requested night**, `0x0300` = **Off** ("defrost only") | `[mode u8][00]` | **VERIFIED** by the mode sweep (one capture per mode) |
+| `0x00D0` | write 30 | `0x0000` | u16 | OBSERVED |
+| `0x00D1` | write 30 | `0x0802` = 20.50 degC — **constant in every capture**, even when day/night were 18.00, heating off, or the day setpoint changed to 21.50 from the AHD20 | u16, 0.01 degC | OBSERVED / OPEN — candidate: the **requested PARTY temperature** (manual lists one; the party was set to 20.5) |
+| `0x00D2` | write 30 | `0x0000` | u16 | OBSERVED |
+| `0x00D3` | write 30 | **ECO requested temperature** = 17.00 | u16, 0.01 degC (`0x06A4`) | **VERIFIED** (during ECO the "requested in force" of slot `0x0D` became 17.00) |
+| `0x00D4` | write 30 | `0x0000` | u16 | OBSERVED |
+| `0x00D5` | write 30 | **End time of the active user function** (party/eco): `0x5C5C` = none → **`0x1515`** for "5:15" (kept while the eco used the same end time); **`0x1717`** in the 2027-01-02 12:43 captures with **no** user function active (`0x00DF` = `0x0001`) - so the value is kept after the function ends | 2 × u8 | OBSERVED / OPEN (both readings fit `[hh][mm]` in hex: 15:15 / 17:17) |
+| `0x00D6`, `0x00D7` | write 30 | `0x0000` | u16 | OBSERVED |
+| `0x00D8` | write 30 | **HOLIDAY requested temperature** = 12.00 | u16, 0.01 degC (`0x04B0`) | INFERRED (the holiday was set to 12) |
+| `0x00D9` | write 30 | `0x0000` | u16 | OBSERVED |
+| `0x00DA` | write 30 | **HOLIDAY end date**: `0x0000` → **`0x0385`** (= 901 -> 9/01) | `[day][month]` as a decimal number | INFERRED (selected 09/01) |
+| `0x00DB` | write 30 | `0x0000` | u16 | OBSERVED |
+| `0x00DC` | write 30 | **`[flags u8][slot u8]`** — the slot selector for `0x00DD`/`0x00DE` (see the slot table below) | 2 × u8: flags = per-slot code (`04`/`03`/`0B`/`06`/`01`/`00`), slot = 1..15 | **VERIFIED** (identical in 3 captures) |
+| `0x00DD` | write 30 | **Measured temperature** of the selected slot — the "Measured temperature" line of the AHD20 display (manual p. 11) | s16, **0.01 degC** (`0xEC78` = −50.00 = not connected) | **VERIFIED** (T1–T4 + TR match the display) |
+| `0x00DE` | write 30 | **Requested or calculated temperature** of the selected slot — the "Requested or calculated temperature" line of the display (manual p. 11) | s16, **0.01 degC** | meaning **VERIFIED** (slot `0x0D` = room setpoint 20.50; slot `0x01` = 27.88 = the calculated stand-pipe temperature); which computed value for slots `0x02`/`0x03` OPEN |
+| `0x00DF` | write 30 | **Active user-function flags**: **bit 3 (`0x0008`) = PARTY**, **bit 5 (`0x0020`) = ECO**; base `0x0600` in the June and the 01:27-02:27 captures, **`0x0001`** in the 2027-01-02 12:43 captures (midday, no function active) | u16 bitfield | **VERIFIED** for bits 3 and 5 (party: `0600→0608`, eco: `0608→0600→0620`); the `0x0600` base is **not** constant - OPEN (bits 9/10 may follow the time-program interval: night there, day here) |
+| `0x00E0` | write 30 | `0x2000` → **`0x2001`** (**bit 0**) when HOLIDAY is selected | u16 bitfield | OBSERVED (holiday flag?) |
+| `0x00E1` | write 30 | `0x0001` | u16 | OBSERVED / OPEN |
+| `0x00E2` | write 30 | `0x0258` = 600 = **6.00 degC** — the frost / "heating off" requested temperature (equals slot `0x0D`'s `0xDE` while the heating was off) | u16, 0.01 degC | INFERRED (strong) |
+| `0x00E3` | write 30 | `0x0000` | u16 | OBSERVED |
+| `0x00E4` | write 30 | `0x0604` (June) · `0x0101` → **`0x0102`** between 23:28 and 01:28 (same window as the first setpoint change), stable afterwards | 2 × u8 | OBSERVED / OPEN (settings revision?) |
+| `0x00E5` | write 30 | `0x001A` (June) · `0x001B` (Jan) | u16 | OBSERVED / OPEN |
 
 ### Slot map (`0x00DC` low byte → what `0x00DD` / `0x00DE` hold)
 
@@ -371,39 +387,15 @@ How to tell them apart: give one of those sources a value and watch which slot s
 a BUS device (scheme 360b) for TA/TQ, an RCD20 AUX sensor, `S1.6`/`S1.7` switched to "room sensor";
 or provoke a fault (disconnect a sensor) and watch `0x0F`.
 
-### `0x00A0`..`0x00B3` settings block (20 registers, read when the slave announces it)
+### The announced 20-register read (`0x00A0`..`0x00B3`)
 
-Read 8 times in the 2027-01-02 `logs cmts/` captures (the slave announces
-`03 03 06 00 03 00 A0 00 14 3D` -> master asks `03 03 00 A0 00 14 46` -> 44-byte answer).
-It carries the **settings the room unit hands to the controller** - the same values as the
-display block, plus Tr and the clock, in a different order:
-
-| `0x00A0 +` | Content | Same value as | Certainty |
-| :---: | :--- | :--- | :--- |
-| `+0` | `0x007D` (125) | `0x00A0` | OBSERVED (constant) |
-| `+1` | **Tr** = room temperature (`07F8`/`0820`/`082A`/`0834`/`0870`) | `0x00A1` | **VERIFIED** |
-| `+2` | **requested DAY temperature** `0708` (18.00) / `0802` (20.50) | `0x00CB` | **VERIFIED** (follows the day setpoint) |
-| `+3` | `04B0` = 12.00, constant | `0x00D8` HOLIDAY temperature | INFERRED |
-| `+4` | **requested NIGHT temperature** `0708` / `0802` | `0x00CD` | **VERIFIED** |
-| `+5` | `0000` -> **`0385`** (9/01) once the HOLIDAY was set | `0x00DA` holiday end date | **VERIFIED** |
-| `+6` | `0802` = 20.50, constant | `0x00D1` | OBSERVED (same unknown value, party-temp candidate) |
-| `+7` | `0258` = 6.00 | `0x00E2` frost | INFERRED |
-| `+8` | `06A4` = 17.00 | `0x00D3` ECO temperature | **VERIFIED** |
-| `+9` | `5C5C` -> **`1515`** after the PARTY | `0x00D5` function end time | **VERIFIED** |
-| `+10` | `0000` | - | OBSERVED |
-| `+11` | `0102` / `0002` / **`0302`** | `0x00CF` mode in the **high byte**, `02` in the low byte (`0302` while off, `0002` = Scheduled, `0102` = Requested day) | **VERIFIED** |
-| `+12` | `1E00`, constant | - | OBSERVED / OPEN |
-| `+13..+15` | `0000` | - | OBSERVED |
-| `+16` | **clock image** `[hour u8][minute u8]`: `0114` = 01:20, `020A` = 02:10 - the same instant as `0x00CA`'s hour/minute in 7 of 8 samples (one sample reads one minute ahead of its neighbours) | `0x00CA` (day part missing) | INFERRED (strong) |
-| `+17` | `0102`, constant | `0x00E4` | OBSERVED |
-| `+18` | `001B`, constant | `0x00E5` | OBSERVED |
-| `+19` | `0000` | - | OBSERVED |
-
-When the AHD20 asks for it (8 reads): right after a **setpoint change** (`01:28:23`, `01:34:31`)
-and during **heating on/off switching from the RCD20** (`01:37:12`, `01:37:18`, `01:37:21`,
-`01:39:17`, `02:23:54`, `02:26:09`) - i.e. when the room unit has something to convey, not in
-every cycle. This block is how the **room unit drives the controller** (the AHD20 adopts the
-temperatures / mode / end time / clock it reads there).
+The `read 20` rows of the table above are **only** read when the slave announces the settings block
+in its pointer answer (`03 03 06 00 03 00 A0 00 14 3D` → master asks `03 03 00 A0 00 14 46` → 44-byte
+answer `03 03 28` + 40 data bytes): right after a **setpoint change** (`01:28:23`, `01:34:31`) and
+during **heating on/off switching from the RCD20** (`01:37:12`, `01:37:18`, `01:37:21`, `01:39:17`,
+`02:23:54`, `02:26:09`) - i.e. when the room unit has something to convey, not in every cycle. This
+block is how the **room unit drives the controller**: the AHD20 adopts the temperatures / mode / end
+time / clock it reads there. `0x00A0` / `0x00A1` are also the usual 2-register read of every cycle.
 
 ### Verified captures (`doc/logs ahd20/logs cmts/`)
 
@@ -575,7 +567,7 @@ cycles heating / cooling / off / DHW; its `P1.10…P1.13` only pick what the dis
    master does not need a room unit there. Which COM-device type it is taken for (room unit / GWD
    / wireless outdoor sensor) is still OPEN - not read off the AHD20 display yet.
 9. **Pointer cadence**: the slave announces one of **three** operations in the captures -
-   `read 0x00A0 x2` (usual), `read 0x00A0 x20` (§6 settings block, 8 times) and
+   `read 0x00A0 x2` (usual), `read 0x00A0 x20` (§6, registers `0x00A0`..`0x00B3`, 8 times) and
    `write 0x00C8 x30` - so the announced count is a free choice of the slave. **Answered
    2027-01-02**: a slave that announces `write 0x00C8 x30` in every cycle gets that block written
    to it every cycle and its 6-byte acknowledge accepted (it never announced a read and the master
