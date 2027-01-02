@@ -195,78 +195,46 @@ A complete `write 0x00C8 x30` as the master sends it, captured 2027-01-02 14:37 
 0A 10 00 C8 00 1E 3C 00 DE 00 65 AE 25 08 02 00 00 08 02 00 00 00 00 00 00 08 02 00 00 06 A4 00 00 17 17 00 00 00 00 04 B0 00 00 03 85 00 00 00 08 EC 78 EC 78 00 01 20 00 00 01 02 58 00 00 01 02 00 1B 12
 ```
 
-68 bytes = 139 ASCII characters between `:` and `CR LF` on the wire (~145 ms at 9600 baud). Registers are big-endian: register `0x00C8 + n` = byte `7 + 2n` (high) and `8 + 2n` (low); the LRC is the last byte. The low byte row carries the decoded meaning.
+68 bytes = 139 ASCII characters between `:` and `CR LF` on the wire (~145 ms at 9600 baud). Registers are big-endian: register `0x00C8 + n` = byte `7 + 2n` (high) and `8 + 2n` (low); the LRC is the last byte. One row per register, its two bytes stacked in the Hex cell (high byte first).
 
-| Byte | Hex | Field | Meaning |
-| ---: | :---: | :--- | :--- |
-| 0 | `0A` | slave address | device the block is written to (here `0x0A`) |
-| 1 | `10` | function | `0x10` = write multiple registers (§3) |
-| 2 | `00` | start address, high | register `0x00C8` |
-| 3 | `C8` | start address, low | |
-| 4 | `00` | register count, high | 30 registers |
-| 5 | `1E` | register count, low | |
-| 6 | `3C` | byte count | 60 = 2 x 30 data bytes (a `0x10` request only) |
-| 7 | `00` | `0x00C8` high | (value `0x00DE`) |
-| 8 | `DE` | `0x00C8` low | constant `0x00DE` (222), meaning OPEN |
-| 9 | `00` | `0x00C9` high | (value `0x0065`) |
-| 10 | `65` | `0x00C9` low | constant `0x0065` (101), meaning OPEN |
-| 11 | `AE` | `0x00CA` high | (value `0xAE25`) |
-| 12 | `25` | `0x00CA` low | **clock** = `(weekday << 13) \| (hour << 8) \| minute`: weekday **5**, **14:37** |
-| 13 | `08` | `0x00CB` high | (value `0x0802`) |
-| 14 | `02` | `0x00CB` low | **requested DAY temperature** = `0x0802` = **20.50 degC** (0.01 degC units) |
-| 15 | `00` | `0x00CC` high | (value `0x0000`) |
-| 16 | `00` | `0x00CC` low | `0x0000` |
-| 17 | `08` | `0x00CD` high | (value `0x0802`) |
-| 18 | `02` | `0x00CD` low | **requested NIGHT temperature** = `0x0802` = **20.50 degC** |
-| 19 | `00` | `0x00CE` high | (value `0x0000`) |
-| 20 | `00` | `0x00CE` low | `0x0000` |
-| 21 | `00` | `0x00CF` high | (value `0x0000`) |
-| 22 | `00` | `0x00CF` low | **operating mode** `0x0000` = **Scheduled** (`0x0100` requested day / `0x0200` requested night / `0x0300` off) |
-| 23 | `00` | `0x00D0` high | (value `0x0000`) |
-| 24 | `00` | `0x00D0` low | `0x0000` |
-| 25 | `08` | `0x00D1` high | (value `0x0802`) |
-| 26 | `02` | `0x00D1` low | `0x0802` = **20.50 degC**, constant in every capture (candidate: requested PARTY temperature), OPEN |
-| 27 | `00` | `0x00D2` high | (value `0x0000`) |
-| 28 | `00` | `0x00D2` low | `0x0000` |
-| 29 | `06` | `0x00D3` high | (value `0x06A4`) |
-| 30 | `A4` | `0x00D3` low | **ECO requested temperature** = `0x06A4` = **17.00 degC** |
-| 31 | `00` | `0x00D4` high | (value `0x0000`) |
-| 32 | `00` | `0x00D4` low | `0x0000` |
-| 33 | `17` | `0x00D5` high | (value `0x1717`) |
-| 34 | `17` | `0x00D5` low | **end time of the user function** = `0x1717` = `[hh][mm]` in hex, so **17:17** (encoding OPEN) |
-| 35 | `00` | `0x00D6` high | (value `0x0000`) |
-| 36 | `00` | `0x00D6` low | `0x0000` |
-| 37 | `00` | `0x00D7` high | (value `0x0000`) |
-| 38 | `00` | `0x00D7` low | `0x0000` |
-| 39 | `04` | `0x00D8` high | (value `0x04B0`) |
-| 40 | `B0` | `0x00D8` low | **HOLIDAY requested temperature** = `0x04B0` = **12.00 degC** |
-| 41 | `00` | `0x00D9` high | (value `0x0000`) |
-| 42 | `00` | `0x00D9` low | `0x0000` |
-| 43 | `03` | `0x00DA` high | (value `0x0385`) |
-| 44 | `85` | `0x00DA` low | **HOLIDAY end date** = `0x0385` = **9/01** (`[day][month]` as a decimal number) |
-| 45 | `00` | `0x00DB` high | (value `0x0000`) |
-| 46 | `00` | `0x00DB` low | `0x0000` |
-| 47 | `00` | `0x00DC` high | (value `0x0008`) |
-| 48 | `08` | `0x00DC` low | **slot selector** `[flags][slot]`: flags `0x00`, **slot `0x08`** (unused slot) |
-| 49 | `EC` | `0x00DD` high | (value `0xEC78`) |
-| 50 | `78` | `0x00DD` low | **measured temperature** of the slot = `0xEC78` = **-50.00 degC** (`0xEC78` = not connected) |
-| 51 | `EC` | `0x00DE` high | (value `0xEC78`) |
-| 52 | `78` | `0x00DE` low | **requested or calculated temperature** of the slot = `0xEC78` = **-50.00 degC** |
-| 53 | `00` | `0x00DF` high | (value `0x0001`) |
-| 54 | `01` | `0x00DF` low | **active user-function flags** = `0x0001` (bit 3 = PARTY, bit 5 = ECO; `0x0600` base in the night captures vs `0x0001` here, OPEN) |
-| 55 | `20` | `0x00E0` high | (value `0x2000`) |
-| 56 | `00` | `0x00E0` low | `0x2000` (bit 0 = HOLIDAY, seen once) |
-| 57 | `00` | `0x00E1` high | (value `0x0001`) |
-| 58 | `01` | `0x00E1` low | `0x0001`, constant, OPEN |
-| 59 | `02` | `0x00E2` high | (value `0x0258`) |
-| 60 | `58` | `0x00E2` low | **frost / heating-off requested temperature** = `0x0258` = **6.00 degC** |
-| 61 | `00` | `0x00E3` high | (value `0x0000`) |
-| 62 | `00` | `0x00E3` low | `0x0000` |
-| 63 | `01` | `0x00E4` high | (value `0x0102`) |
-| 64 | `02` | `0x00E4` low | `0x0102` (was `0x0101`, changed to `0x0102` in the 2027-01-02 captures), setting revision? OPEN |
-| 65 | `00` | `0x00E5` high | (value `0x001B`) |
-| 66 | `1B` | `0x00E5` low | `0x001B`, constant, OPEN |
-| 67 | `12` | LRC | two's complement of the 8-bit sum of bytes 0..66 (§2) |
+| Byte | Value | Register | Meaning |
+| ---: | :---: | :---: | :--- |
+| 0 | `0A` | - | **slave address**: device the block is written to (here `0x0A`) |
+| 1 | `10` | - | **function**: `0x10` = write multiple registers (§3) |
+| 2<br>3 | `00`<br>`C8` | - | **start address**: register `0x00C8` |
+| 4<br>5 | `00`<br>`1E` | - | **register count**: 30 registers |
+| 6 | `3C` | - | **byte count**: 60 = 2 x 30 data bytes (a `0x10` request only) |
+| 7<br>8 | `00`<br>`DE` | `0x00C8` | `0x00DE`: constant, meaning OPEN |
+| 9<br>10 | `00`<br>`65` | `0x00C9` | `0x0065`: constant, meaning OPEN |
+| 11<br>12 | `AE`<br>`25` | `0x00CA` | `0xAE25`: **clock** = `(weekday << 13) \| (hour << 8) \| minute`: weekday **5**, **14:37** |
+| 13<br>14 | `08`<br>`02` | `0x00CB` | `0x0802`: **requested DAY temperature** = **20.50 degC** (0.01 degC units) |
+| 15<br>16 | `00`<br>`00` | `0x00CC` | `0x0000` |
+| 17<br>18 | `08`<br>`02` | `0x00CD` | `0x0802`: **requested NIGHT temperature** = **20.50 degC** |
+| 19<br>20 | `00`<br>`00` | `0x00CE` | `0x0000` |
+| 21<br>22 | `00`<br>`00` | `0x00CF` | `0x0000`: **operating mode** = **Scheduled** (`0x0100` requested day / `0x0200` requested night / `0x0300` off) |
+| 23<br>24 | `00`<br>`00` | `0x00D0` | `0x0000` |
+| 25<br>26 | `08`<br>`02` | `0x00D1` | `0x0802`: **20.50 degC** - constant in every capture (candidate: requested PARTY temperature), OPEN |
+| 27<br>28 | `00`<br>`00` | `0x00D2` | `0x0000` |
+| 29<br>30 | `06`<br>`A4` | `0x00D3` | `0x06A4`: **ECO requested temperature** = **17.00 degC** |
+| 31<br>32 | `00`<br>`00` | `0x00D4` | `0x0000` |
+| 33<br>34 | `17`<br>`17` | `0x00D5` | `0x1717`: **end time of the user function**, `[hh][mm]` in hex = **17:17** (encoding OPEN) |
+| 35<br>36 | `00`<br>`00` | `0x00D6` | `0x0000` |
+| 37<br>38 | `00`<br>`00` | `0x00D7` | `0x0000` |
+| 39<br>40 | `04`<br>`B0` | `0x00D8` | `0x04B0`: **HOLIDAY requested temperature** = **12.00 degC** |
+| 41<br>42 | `00`<br>`00` | `0x00D9` | `0x0000` |
+| 43<br>44 | `03`<br>`85` | `0x00DA` | `0x0385`: **HOLIDAY end date** = **9/01** (`[day][month]` as a decimal number) |
+| 45<br>46 | `00`<br>`00` | `0x00DB` | `0x0000` |
+| 47<br>48 | `00`<br>`08` | `0x00DC` | `0x0008`: **slot selector** `[flags][slot]` = flags `0x00`, **slot `0x08`** (unused slot) |
+| 49<br>50 | `EC`<br>`78` | `0x00DD` | `0xEC78`: **-50.00 degC** - **measured temperature** of the slot (`0xEC78` = not connected) |
+| 51<br>52 | `EC`<br>`78` | `0x00DE` | `0xEC78`: **-50.00 degC** - **requested or calculated temperature** of the slot |
+| 53<br>54 | `00`<br>`01` | `0x00DF` | `0x0001`: **active user-function flags** (bit 3 = PARTY, bit 5 = ECO; `0x0600` base in the night captures vs `0x0001` here, OPEN) |
+| 55<br>56 | `20`<br>`00` | `0x00E0` | `0x2000`: bit 0 = HOLIDAY, seen once |
+| 57<br>58 | `00`<br>`01` | `0x00E1` | `0x0001`: constant, OPEN |
+| 59<br>60 | `02`<br>`58` | `0x00E2` | `0x0258`: **frost / heating-off requested temperature** = **6.00 degC** |
+| 61<br>62 | `00`<br>`00` | `0x00E3` | `0x0000` |
+| 63<br>64 | `01`<br>`02` | `0x00E4` | `0x0102`: was `0x0101`, changed to `0x0102` in the 2027-01-02 captures; setting revision? OPEN |
+| 65<br>66 | `00`<br>`1B` | `0x00E5` | `0x001B`: constant, OPEN |
+| 67 | `12` | - | **LRC**: two's complement of the 8-bit sum of bytes 0..66 (§2) |
 
 ## 6. Register map (RCD20 registers, slave `0x03`)
 
