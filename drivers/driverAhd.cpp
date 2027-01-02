@@ -297,9 +297,9 @@ void DriverAhd::processFrame(const std::vector<uint8_t>& frame)
     }
 
     #ifdef CONFIG_AHD20_EMULATE
-        // Our own transmission echoes back into our RX (single half duplex wire)
+        // Our own transmission echoes back into our RX (single half duplex wire):
+        // drop it silently - no log, no frame print, no further processing
         if (isOwnEcho(frame)) {
-            ESP_LOGI(TAG, "Echo of our own TX dropped (%zu bytes)", frame.size());
             return;
         }
     #endif
@@ -410,21 +410,6 @@ void DriverAhd::checkProbeDeadline()
 
 void DriverAhd::emulate(const std::vector<uint8_t>& frame)
 {
-    // 1) TX self test, once: the master waits 210-360 ms after the RCD20 write
-    //    acknowledge = the only gap where a frame nobody asked for is harmless
-    if (!_selfTestDone && frame.size() == 7 &&
-        frame[0] == ModbusAddress::SLAVE && frame[1] == ModbusFunction::WRITE &&
-        uint16from2Bytes(frame, 2) == ModbusRegister::DISPLAY &&
-        uint16from2Bytes(frame, 4) == ModbusRegister::DISPLAY_COUNT) {
-
-        _selfTestDone = true;   // armed before the TX: the self test runs once per boot
-        vTaskDelay(pdMS_TO_TICKS(SELF_TEST_DELAY_MS));
-        ESP_LOGI(TAG, "TX self test to the unused address 0x%02X (TX path check)",
-                 ModbusAddress::SELF_TEST);
-        sendFrame({ ModbusAddress::SELF_TEST, ModbusFunction::READ,
-                    0x00, 0x01, 0x00, 0x03 });
-    }
-
     if (_addrInUse) {
         return; // another device answers there: stay a passive listener
     }

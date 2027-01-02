@@ -44,7 +44,6 @@ namespace ModbusAddress
   constexpr uint8_t CANDIDATE_A = 0x0A;  // pointer query, median period ~62 s
   constexpr uint8_t CANDIDATE_B = 0x14;  // pointer query, median period ~32 s
   constexpr uint8_t CANDIDATE_C = 0x80;  // read 3 regs @0x1000 (other layout), ~30 s
-  constexpr uint8_t SELF_TEST   = 0x7E;  // unused: TX self test only, nobody can answer
 }
 
 // Register addresses (16 bit, big endian on the wire)

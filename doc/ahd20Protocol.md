@@ -187,6 +187,87 @@ Notes on the answer of a read:
   (§6, "`0x00A0`..`0x00B3` settings block"). The count in the pointer answer is therefore a
   per-exchange choice of the slave, not a fixed value.
 
+### Example: the master's 30-register write, byte by byte
+
+A complete `write 0x00C8 x30` as the master sends it, captured 2027-01-02 14:37 and addressed to the device at `0x0A` (the same 30 registers are written to the room unit, §5 frame 7):
+
+```
+0A 10 00 C8 00 1E 3C 00 DE 00 65 AE 25 08 02 00 00 08 02 00 00 00 00 00 00 08 02 00 00 06 A4 00 00 17 17 00 00 00 00 04 B0 00 00 03 85 00 00 00 08 EC 78 EC 78 00 01 20 00 00 01 02 58 00 00 01 02 00 1B 12
+```
+
+68 bytes = 139 ASCII characters between `:` and `CR LF` on the wire (~145 ms at 9600 baud). Registers are big-endian: register `0x00C8 + n` = byte `7 + 2n` (high) and `8 + 2n` (low); the LRC is the last byte. The low byte row carries the decoded meaning.
+
+| Byte | Hex | Field | Meaning |
+| ---: | :---: | :--- | :--- |
+| 0 | `0A` | slave address | device the block is written to (here `0x0A`) |
+| 1 | `10` | function | `0x10` = write multiple registers (§3) |
+| 2 | `00` | start address, high | register `0x00C8` |
+| 3 | `C8` | start address, low | |
+| 4 | `00` | register count, high | 30 registers |
+| 5 | `1E` | register count, low | |
+| 6 | `3C` | byte count | 60 = 2 x 30 data bytes (a `0x10` request only) |
+| 7 | `00` | `0x00C8` high | (value `0x00DE`) |
+| 8 | `DE` | `0x00C8` low | constant `0x00DE` (222), meaning OPEN |
+| 9 | `00` | `0x00C9` high | (value `0x0065`) |
+| 10 | `65` | `0x00C9` low | constant `0x0065` (101), meaning OPEN |
+| 11 | `AE` | `0x00CA` high | (value `0xAE25`) |
+| 12 | `25` | `0x00CA` low | **clock** = `(weekday << 13) \| (hour << 8) \| minute`: weekday **5**, **14:37** |
+| 13 | `08` | `0x00CB` high | (value `0x0802`) |
+| 14 | `02` | `0x00CB` low | **requested DAY temperature** = `0x0802` = **20.50 degC** (0.01 degC units) |
+| 15 | `00` | `0x00CC` high | (value `0x0000`) |
+| 16 | `00` | `0x00CC` low | `0x0000` |
+| 17 | `08` | `0x00CD` high | (value `0x0802`) |
+| 18 | `02` | `0x00CD` low | **requested NIGHT temperature** = `0x0802` = **20.50 degC** |
+| 19 | `00` | `0x00CE` high | (value `0x0000`) |
+| 20 | `00` | `0x00CE` low | `0x0000` |
+| 21 | `00` | `0x00CF` high | (value `0x0000`) |
+| 22 | `00` | `0x00CF` low | **operating mode** `0x0000` = **Scheduled** (`0x0100` requested day / `0x0200` requested night / `0x0300` off) |
+| 23 | `00` | `0x00D0` high | (value `0x0000`) |
+| 24 | `00` | `0x00D0` low | `0x0000` |
+| 25 | `08` | `0x00D1` high | (value `0x0802`) |
+| 26 | `02` | `0x00D1` low | `0x0802` = **20.50 degC**, constant in every capture (candidate: requested PARTY temperature), OPEN |
+| 27 | `00` | `0x00D2` high | (value `0x0000`) |
+| 28 | `00` | `0x00D2` low | `0x0000` |
+| 29 | `06` | `0x00D3` high | (value `0x06A4`) |
+| 30 | `A4` | `0x00D3` low | **ECO requested temperature** = `0x06A4` = **17.00 degC** |
+| 31 | `00` | `0x00D4` high | (value `0x0000`) |
+| 32 | `00` | `0x00D4` low | `0x0000` |
+| 33 | `17` | `0x00D5` high | (value `0x1717`) |
+| 34 | `17` | `0x00D5` low | **end time of the user function** = `0x1717` = `[hh][mm]` in hex, so **17:17** (encoding OPEN) |
+| 35 | `00` | `0x00D6` high | (value `0x0000`) |
+| 36 | `00` | `0x00D6` low | `0x0000` |
+| 37 | `00` | `0x00D7` high | (value `0x0000`) |
+| 38 | `00` | `0x00D7` low | `0x0000` |
+| 39 | `04` | `0x00D8` high | (value `0x04B0`) |
+| 40 | `B0` | `0x00D8` low | **HOLIDAY requested temperature** = `0x04B0` = **12.00 degC** |
+| 41 | `00` | `0x00D9` high | (value `0x0000`) |
+| 42 | `00` | `0x00D9` low | `0x0000` |
+| 43 | `03` | `0x00DA` high | (value `0x0385`) |
+| 44 | `85` | `0x00DA` low | **HOLIDAY end date** = `0x0385` = **9/01** (`[day][month]` as a decimal number) |
+| 45 | `00` | `0x00DB` high | (value `0x0000`) |
+| 46 | `00` | `0x00DB` low | `0x0000` |
+| 47 | `00` | `0x00DC` high | (value `0x0008`) |
+| 48 | `08` | `0x00DC` low | **slot selector** `[flags][slot]`: flags `0x00`, **slot `0x08`** (unused slot) |
+| 49 | `EC` | `0x00DD` high | (value `0xEC78`) |
+| 50 | `78` | `0x00DD` low | **measured temperature** of the slot = `0xEC78` = **-50.00 degC** (`0xEC78` = not connected) |
+| 51 | `EC` | `0x00DE` high | (value `0xEC78`) |
+| 52 | `78` | `0x00DE` low | **requested or calculated temperature** of the slot = `0xEC78` = **-50.00 degC** |
+| 53 | `00` | `0x00DF` high | (value `0x0001`) |
+| 54 | `01` | `0x00DF` low | **active user-function flags** = `0x0001` (bit 3 = PARTY, bit 5 = ECO; `0x0600` base in the night captures vs `0x0001` here, OPEN) |
+| 55 | `20` | `0x00E0` high | (value `0x2000`) |
+| 56 | `00` | `0x00E0` low | `0x2000` (bit 0 = HOLIDAY, seen once) |
+| 57 | `00` | `0x00E1` high | (value `0x0001`) |
+| 58 | `01` | `0x00E1` low | `0x0001`, constant, OPEN |
+| 59 | `02` | `0x00E2` high | (value `0x0258`) |
+| 60 | `58` | `0x00E2` low | **frost / heating-off requested temperature** = `0x0258` = **6.00 degC** |
+| 61 | `00` | `0x00E3` high | (value `0x0000`) |
+| 62 | `00` | `0x00E3` low | `0x0000` |
+| 63 | `01` | `0x00E4` high | (value `0x0102`) |
+| 64 | `02` | `0x00E4` low | `0x0102` (was `0x0101`, changed to `0x0102` in the 2027-01-02 captures), setting revision? OPEN |
+| 65 | `00` | `0x00E5` high | (value `0x001B`) |
+| 66 | `1B` | `0x00E5` low | `0x001B`, constant, OPEN |
+| 67 | `12` | LRC | two's complement of the 8-bit sum of bytes 0..66 (§2) |
+
 ## 6. Register map (RCD20 registers, slave `0x03`)
 
 **Every address below is a register of the RCD20** (the slave). The AHD20 (master) **reads**
@@ -212,7 +293,7 @@ Modbus framing: big-endian u16 per register, `0x03` read / `0x10` write (§2, §
 | `0x00D2` | `0x0000` | u16 | OBSERVED |
 | `0x00D3` | **ECO requested temperature** = 17.00 | u16, 0.01 degC (`0x06A4`) | **VERIFIED** (during ECO the "requested in force" of slot `0x0D` became 17.00) |
 | `0x00D4` | `0x0000` | u16 | OBSERVED |
-| `0x00D5` | **End time of the active user function** (party/eco): `0x5C5C` = none → **`0x1515`** for "5:15" (kept while the eco used the same end time) | 2 × u8 | OBSERVED / OPEN (encoding of 5:15 -> `1515`) |
+| `0x00D5` | **End time of the active user function** (party/eco): `0x5C5C` = none → **`0x1515`** for "5:15" (kept while the eco used the same end time); **`0x1717`** in the 2027-01-02 12:43 captures with **no** user function active (`0x00DF` = `0x0001`) - so the value is kept after the function ends | 2 × u8 | OBSERVED / OPEN (both readings fit `[hh][mm]` in hex: 15:15 / 17:17) |
 | `0x00D6`, `0x00D7` | `0x0000` | u16 | OBSERVED |
 | `0x00D8` | **HOLIDAY requested temperature** = 12.00 | u16, 0.01 degC (`0x04B0`) | INFERRED (the holiday was set to 12) |
 | `0x00D9` | `0x0000` | u16 | OBSERVED |
@@ -221,7 +302,7 @@ Modbus framing: big-endian u16 per register, `0x03` read / `0x10` write (§2, §
 | `0x00DC` | **`[flags u8][slot u8]`** — the slot selector for `0x00DD`/`0x00DE` (see the slot table below) | 2 × u8: flags = per-slot code (`04`/`03`/`0B`/`06`/`01`/`00`), slot = 1..15 | **VERIFIED** (identical in 3 captures) |
 | `0x00DD` | **Measured temperature** of the selected slot — the "Measured temperature" line of the AHD20 display (manual p. 11) | s16, **0.01 degC** (`0xEC78` = −50.00 = not connected) | **VERIFIED** (T1–T4 + TR match the display) |
 | `0x00DE` | **Requested or calculated temperature** of the selected slot — the "Requested or calculated temperature" line of the display (manual p. 11) | s16, **0.01 degC** | meaning **VERIFIED** (slot `0x0D` = room setpoint 20.50; slot `0x01` = 27.88 = the calculated stand-pipe temperature); which computed value for slots `0x02`/`0x03` OPEN |
-| `0x00DF` | **Active user-function flags** (base `0x0600`): **bit 3 (`0x0008`) = PARTY**, **bit 5 (`0x0020`) = ECO**; `0x0601` seen in June (bit 0) | u16 bitfield | **VERIFIED** for bits 3 and 5 (party: `0600→0608`, eco: `0608→0600→0620`) |
+| `0x00DF` | **Active user-function flags**: **bit 3 (`0x0008`) = PARTY**, **bit 5 (`0x0020`) = ECO**; base `0x0600` in the June and the 01:27-02:27 captures, **`0x0001`** in the 2027-01-02 12:43 captures (midday, no function active) | u16 bitfield | **VERIFIED** for bits 3 and 5 (party: `0600→0608`, eco: `0608→0600→0620`); the `0x0600` base is **not** constant - OPEN (bits 9/10 may follow the time-program interval: night there, day here) |
 | `0x00E0` | `0x2000` → **`0x2001`** (**bit 0**) when HOLIDAY is selected | u16 bitfield | OBSERVED (holiday flag?) |
 | `0x00E1` | `0x0001` | u16 | OBSERVED / OPEN |
 | `0x00E2` | `0x0258` = 600 = **6.00 degC** — the frost / "heating off" requested temperature (equals slot `0x0D`'s `0xDE` while the heating was off) | u16, 0.01 degC | INFERRED (strong) |
@@ -402,6 +483,26 @@ cycles heating / cooling / off / DHW; its `P1.10…P1.13` only pick what the dis
   master goes on with the next `0x03` pointer poll (observed in the same second) and tries that
   address again at its regular cadence (30-62 s, §7 above).
 
+### A second device answering (2027-01-02)
+
+- An address that answers the pointer query with a **valid pointer answer is taken into the
+  master's cycle at once**: from then on the master asks `0x0A` for the pointer in **every** cycle
+  (~1.2-1.3 s between two consecutive `0x0A` pointer queries, measured 1.30 s then 1.20 s) instead
+  of once every ~62 s. Its probe cadence is what changes: nothing had to be announced to be
+  "registered".
+- The master **round-robins between the slaves it has**: one announced block per device per turn -
+  `0x03` pointer + block, `0x0A` pointer + block, `0x03` pointer + block, ... Both dialogs run side
+  by side and stay clean (no LRC error, no missing frame, the room unit's blocks keep coming).
+- Each device gets **its own slot rotation**: the room unit went `0x01, 0x02, 0x03, ...` in order,
+  the device at `0x0A` started at `0x06` and received `0x07` twice in a row; both devices can
+  carry different slots at the same moment (`0x03` = `0x08` while `0x0A` = `0x07`). OPEN: whether
+  the master keeps one slot pointer per device.
+- The rest of the block is **identical for both devices** (same static registers, same
+  setpoints / mode / clock) - only the slot under refresh differs.
+- The master accepted a pointer answer that arrived **~10 ms** after its request (it was still
+  waiting); the room unit answers in 20-40 ms, so the tolerated latency is at least 10-40 ms - the
+  upper limit is still OPEN.
+
 ## 8. Open points / to confirm
 
 1. ~~Bit rate and character format~~ - **resolved**: **9600 baud, 8N1** (§1); the receiver
@@ -413,12 +514,13 @@ cycles heating / cooling / off / DHW; its `P1.10…P1.13` only pick what the dis
    end time, `0x00E2` = frost 6.00. **The pump on/off and the 3-way valve position are NOT in the
    block** (pump-off capture shows no change; the earlier "valve" correlation was the clock's hour
    nibble) - probably not transmitted at all.
-   Still OPEN here: the **encoding of `0x00D5`** (`0x1515` for "5:15"), the **HOLIDAY flag**
+   Still OPEN here: the **encoding of `0x00D5`** (`0x1515` then `0x1717`, §6), the **HOLIDAY flag**
    (`0x00E0` bit 0 only seen once) and the holiday temp applied to slot `0x0D` (log ended too
    early), FIREPLACE / DHW function bits, and **`0x00D1`** (20.50 in every capture -> candidate:
    the *requested PARTY temperature*; a party with 22.0 would confirm).
 3. **Still unknown static registers**: `0x00C8` (222), `0x00C9` (101), `0x00E1` (1), `0x00E4`
-   (0x0101 -> 0x0102), `0x00E5` (0x001B), the `0x00DF` / `0x00E0` base bits (`0x0600` / `0x2000`),
+   (0x0101 -> 0x0102), `0x00E5` (0x001B), the `0x00DF` / `0x00E0` base bits (`0x0600` at night vs
+   `0x0001` midday, `0x2000`),
    the `0x00DC` slot flags, and the `0x00D5` default `0x5C5C`.
 4. **`0x00DE` (requested or calculated temperature)**: meaning **VERIFIED** (manual p. 11) - the
    requested room temperature in force for slot `0x0D` (day 20.50 / ECO 17.00 / off 6.00 / party
@@ -439,14 +541,20 @@ cycles heating / cooling / off / DHW; its `P1.10…P1.13` only pick what the dis
    The AHD20 manual's *Devices* menu lists the **COM devices**: room unit, **GWD** (GWD3E-050 WiFi
    module) and a **wireless outdoor temperature sensor** -> very likely the 3 addresses above
    (scheme 360 has no BUS controller, so the "BUS devices" reading is ruled out). **OPEN**: which
-   address is which device, and what each would answer. Unknown whether the master keeps a
-   device that suddenly answers (never observed).
+   address is which device, and what each would answer. **Answered 2027-01-02: a device that
+   answers `0x0A` is accepted into the cycle at once (see §7 "A second device answering")** - the
+   master does not need a room unit there. Which COM-device type it is taken for (room unit / GWD
+   / wireless outdoor sensor) is still OPEN - not read off the AHD20 display yet.
 9. **Pointer cadence**: the slave announces one of **three** operations in the captures -
    `read 0x00A0 x2` (usual), `read 0x00A0 x20` (§6 settings block, 8 times) and
-   `write 0x00C8 x30` - so the announced count is a free choice of the slave. OPEN: how the
-   master reacts to a slave that announces something else, or to a block it did not announce.
-10. **Timing tolerances**: the slave answered every request within 20-40 ms; the real minimum
-    inter-frame gap and the answer timeout are unknown.
+   `write 0x00C8 x30` - so the announced count is a free choice of the slave. **Answered
+   2027-01-02**: a slave that announces `write 0x00C8 x30` in every cycle gets that block written
+   to it every cycle and its 6-byte acknowledge accepted (it never announced a read and the master
+   never complained). OPEN: how the master reacts to a slave that announces something else, or to
+   a block it did not announce.
+10. **Timing tolerances**: the slave answered every request within 20-40 ms, and a pointer answer
+    arriving **~10 ms** after the request was accepted (2027-01-02); the real minimum inter-frame
+    gap and the upper answer timeout are still unknown.
 11. Other functions (`0x06` single write, `0x04` input registers, error answers) have never been
     seen - probably not used.
 

@@ -34,11 +34,9 @@ class DriverAhd final
     static constexpr size_t UART1_BUFFER_SIZE = 512;
     static constexpr size_t UART1_TX_BUFFER   = 256;   // 0 = blocking uart_write_bytes()
 
-    // Emulation timing: the RCD20 answers a request in 20-40 ms and the master waits
-    // 210-360 ms after the 0x10 acknowledge before it polls the pointer again
+    // Emulation timing: the RCD20 answers a request in 20-40 ms
     static constexpr int64_t PROBE_WINDOW_US    = 500000; // an answer can still come until then
     static constexpr int64_t ECHO_WINDOW_US     = 500000; // our own TX echoes back into our RX
-    static constexpr int     SELF_TEST_DELAY_MS = 100;    // TX self test inside the idle gap
 
     //AHD is kind of Modbus Ascii, frame shall be converted to ASCII first
     std::array<char, UART1_BUFFER_SIZE> _data {};  // The raw ASCII data as read on UART
@@ -68,7 +66,6 @@ class DriverAhd final
     // --- transmission ---
     std::vector<uint8_t> _lastTx;           // our last frame incl. LRC (it echoes back into RX)
     int64_t      _lastTxTime    = 0;
-    bool         _selfTestDone  = false;
 
     // --- the 0x00C8 block the master writes to us ---
     std::array<uint16_t, DisplayBlock::SIZE> _display {};
