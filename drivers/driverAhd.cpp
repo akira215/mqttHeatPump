@@ -14,12 +14,17 @@
 #include <numeric> // Required for std::accumulate
 #include <cmath>
 #include <cstring>
+#include <format>
 
 #include <time.h>
 #include <sys/time.h>
 
+#include <esp_timer.h>
+
 #include "ahd20protocol.h"
 #include "driverAhd.h"
+
+#include "freertos/task.h"   // after FreeRTOS.h (pulled in by driverAhd.h)
 
 static const char *TAG = "DriverAhd";
 QueueHandle_t DriverAhd::uart_event_queue = nullptr;
@@ -37,7 +42,9 @@ DriverAhd::DriverAhd()
     uart_config.rx_flow_ctrl_thresh = 122;
     uart_config.source_clk = UART_SCLK_DEFAULT;  // Use APB clock for ESP32-C6
 
-    ESP_ERROR_CHECK(uart_driver_install(UART1_NUM, UART1_BUFFER_SIZE, 0, 
+    // TX ring buffer: the answers are written from the RX task, so a buffered TX
+    // keeps uart_write_bytes() from blocking it while the frame is on the wire
+    ESP_ERROR_CHECK(uart_driver_install(UART1_NUM, UART1_BUFFER_SIZE, UART1_TX_BUFFER, 
                 CONFIG_UART_QUEUE_SIZE ,&DriverAhd::uart_event_queue, 0));
     ESP_ERROR_CHECK(uart_param_config(UART1_NUM, &uart_config));
     ESP_ERROR_CHECK(uart_set_pin(UART1_NUM, CONFIG_UART_TX, CONFIG_UART_RX, 
@@ -47,6 +54,13 @@ DriverAhd::DriverAhd()
     uart_set_rx_timeout(UART1_NUM, 3);
 
     ESP_LOGI(TAG, "UART1 initialized at %d baud", UART1_BAUD_RATE);
+
+    #ifdef CONFIG_AHD20_EMULATE
+        ESP_LOGI(TAG, "Emulation on: address 0x%02X claimed after %d unanswered probe(s), answer delay %d ms",
+                 CONFIG_AHD20_EMULATE_ADDR, CONFIG_AHD20_EMULATE_PROBES, CONFIG_AHD20_EMULATE_DELAY_MS);
+    #else
+        ESP_LOGI(TAG, "Emulation off: passive listener only");
+    #endif
 
     //Reserve to avoid heap allocation
     //_registerMap.reserve(REGISTER_MAP_SIZE);
@@ -108,7 +122,7 @@ void DriverAhd::sentBytes(const std::vector<uint8_t>& bytes)
 
     int bytesSent = uart_write_bytes(UART1_NUM, toSend.data(), toSend.size());
     
-    if (bytesSent < toSend.size()) {
+    if (bytesSent < static_cast<int>(toSend.size())) {
         ESP_LOGE(TAG, "UART TX error");
     } else {
         ESP_LOGV(TAG, "Sent line packet: %d raw bytes", bytesSent);
@@ -124,6 +138,12 @@ void DriverAhd::uartRxTask(void *pvParameters)
 
     ESP_LOGI(TAG, "UART1 RX Task started. Listening on GPIO %d... (idle RX level %d)",
                 CONFIG_UART_RX, gpio_get_level(static_cast<gpio_num_t>(CONFIG_UART_RX)));
+
+    // The driver is installed at boot, but this task only starts on the first MQTT
+    // connect: the RX ring filled up meanwhile (UART_BUFFER_FULL + interrupts off
+    // until it is read). Drop that backlog so we start on the live bus.
+    uart_flush_input(UART1_NUM);
+    xQueueReset(uart_event_queue);
 
     uart_event_t event;
 
@@ -244,6 +264,10 @@ void DriverAhd::uartRxTask(void *pvParameters)
                 instance->_incomplete++;
                 instance->_rxIndex = 0;
             }
+            #ifdef CONFIG_AHD20_EMULATE
+                // an unanswered probe is confirmed by the passage of time
+                instance->checkProbeDeadline();
+            #endif
         }
     } // While(1)
 
@@ -253,6 +277,12 @@ void DriverAhd::uartRxTask(void *pvParameters)
 
 void DriverAhd::processFrame(const std::vector<uint8_t>& frame)
 {
+    #ifdef CONFIG_AHD20_EMULATE
+        // An unanswered probe is confirmed by the passage of time: check it on every
+        // frame so the address claim is always up to date
+        checkProbeDeadline();
+    #endif
+
     // frame = every ASCII interpreted byte of the frame, LRC included
     if (frame.size() < 2) { // need at least the slave address + the LRC
         ESP_LOGW(TAG, "Frame too short (%zu bytes) - ignored", frame.size());
@@ -266,14 +296,23 @@ void DriverAhd::processFrame(const std::vector<uint8_t>& frame)
         return;
     }
 
+    #ifdef CONFIG_AHD20_EMULATE
+        // Our own transmission echoes back into our RX (single half duplex wire)
+        if (isOwnEcho(frame)) {
+            ESP_LOGI(TAG, "Echo of our own TX dropped (%zu bytes)", frame.size());
+            return;
+        }
+    #endif
+
     _framesOk++;
 
     #ifdef CONFIG_PRINT_AHD20_PACKETS
-        printVectorInline(frame); // includes the LRC
+        printVectorInline(frame, "RX ");
     #endif
-    //sentBytes(frame); // to debug sendBytes
-    //decodeFrame(frame); // decodeFrame() uses frame[0 .. size-2], the last byte is the LRC
 
+    #ifdef CONFIG_AHD20_EMULATE
+        emulate(frame);
+    #endif
 }
 
 bool DriverAhd::buildFrame(size_t size)
@@ -299,90 +338,224 @@ bool DriverAhd::buildFrame(size_t size)
     return true;
 }
 
-void DriverAhd::decodeFrame()
+// =============================================================================
+// AHD20 emulation: claim a free COM address and let the master push its dataset
+// Protocol reference: doc/ahd20Protocol.md (section 4 pointer, 5 dialog, 7 probes)
+// =============================================================================
+
+#ifdef CONFIG_AHD20_EMULATE
+
+// Static
+bool DriverAhd::isPointerQuery(const std::vector<uint8_t>& frame, uint8_t address)
 {
-    _slaveId    = _bytes[0];  //First Byte is slave address
-    _function   = _bytes[1];  //Modbus function
+    // Master asks the pointer: read 3 registers at 0x0001 = "what shall I do next?"
+    return frame.size() == 7 &&
+           frame[0] == address &&
+           frame[1] == ModbusFunction::READ &&
+           uint16from2Bytes(frame, 2) == ModbusRegister::POINTER &&
+           uint16from2Bytes(frame, 4) == ModbusRegister::POINTER_COUNT;
+}
 
-    if (_function == ModbusFunction::READ) {// function read register
-        if (_bytes.size() == 7) { // Master query
-            _startingAdd = uint16from2Bytes(_bytes, 2);
-            _nRegisters = uint16from2Bytes(_bytes, 4);
-        } else { // Slave Response
-            if (_startingAdd == REG_SLAVE_POINTER) { // Master query slave what to do next
-                // Here slave answer 3 words : function - start - num of reg
-                if (_bytes[4] == ModbusFunction::WRITE) {  // Capture when slave ask a write
-                    _writeAdd = uint16from2Bytes(_bytes, 5);
-                    _nWrite = uint16from2Bytes(_bytes, 7);
-                }
-            } else { // Slave response data
-                _nBytes = _bytes[2];
-                if (_nBytes != (_bytes.size() - 4))
-                    ESP_LOGW(TAG, "Slave Answer read - size not equal to nb Bytes");
-                else {
-                    for (uint8_t i = 0; i < _nBytes / 2; ++i) {
-                        //uint16_t value = (static_cast<uint16_t>(_bytes[3+i*2]) << 8) | _bytes[4+i*2];
-                        uint16_t value = uint16from2Bytes(_bytes, 3+i*2);
+bool DriverAhd::isOwnEcho(const std::vector<uint8_t>& frame) const
+{
+    if (_lastTx.empty() || frame.size() != _lastTx.size()) {
+        return false;
+    }
+    const int64_t ageUs = esp_timer_get_time() - _lastTxTime;
+    if (ECHO_WINDOW_US < ageUs) {
+        return false;
+    }
+    return std::equal(frame.begin(), frame.end(), _lastTx.begin());
+}
 
-                        //_registerMap.lock();
-                        //RegisterMap::register_t* reg = _registerMap.getItem(_startingAdd + i);
-                        //if (reg == nullptr) {
-                        //    _registerMap[_startingAdd + i].value = value;
-                        //    _registerMap[_startingAdd + i].updated = true;
+void DriverAhd::sendFrame(const std::vector<uint8_t>& frame)
+{
+    // sentBytes() appends the LRC itself: keep a copy with it for the log and for
+    // the echo check (the frame we read back carries the LRC)
+    auto sent = frame;
+    sent.push_back(checkSum(frame, frame.size()));
 
-                        //} else {
-                        //    if (reg->value == value)
-                        //        reg->updated = false;
-                        //    else {
-                        //        reg->updated = true;
-                        //        reg->value = value;
-                        //    }
-                        //}
-                        //_registerMap.unlock();
+    _lastTx     = sent;
+    _lastTxTime = esp_timer_get_time();
 
-                    }
-                }
-            }
-            _nRegisters = 0;
-            _startingAdd = 0;
-        }
-    } else if (_function ==  ModbusFunction::WRITE) { // function write register
-        if (_bytes.size() == 7) { // Slave Response
-        
-        } else { // Master query
-            uint16_t start = uint16from2Bytes(_bytes, 2);
-            //uint16_t n = (static_cast<uint16_t>(_bytes[4]) << 8) | _bytes[5];
-            _nBytes = _bytes[6];
+    #ifdef CONFIG_PRINT_AHD20_PACKETS
+        printVectorInline(sent, "TX ");
+    #endif
 
-            if (_nBytes != (_bytes.size() - 8))
-                ESP_LOGW(TAG,"Master Write - size not equal to nb Bytes      ");
-            else {
-                 for (uint8_t i = 0; i < _nBytes / 2; ++i) {
-                    //uint16_t value = (static_cast<uint16_t>(_bytes[7+i*2]) << 8) | _bytes[8+i*2];
-                    uint16_t value = uint16from2Bytes(_bytes, 7+i*2);
-                    
-                    //_registerMap.lock();
-                    //RegisterMap::register_t* reg = _registerMap.getItem(start + i);
-                    //if (reg == nullptr) {
-                    //   _registerMap[start + i].value = value;
-                    //    _registerMap[start + i].updated = true;
+    sentBytes(frame);
+}
 
-                    //} else {
-                    //    if (reg->value == value)
-                    //        reg->updated = false;
-                    //    else {
-                    //        reg->updated = true;
-                    //        reg->value = value;
-                    //    }
-                    //}
-                    //_registerMap.unlock();
-                }
-            }
+void DriverAhd::checkProbeDeadline()
+{
+    if (_addrInUse || _claim != Claim::Observing || _probeDeadline == 0) {
+        return;
+    }
+    if (esp_timer_get_time() < _probeDeadline) {
+        return; // a device can still answer
+    }
+    _probeDeadline = 0;
+    ++_probesSeen;
 
-        }
+    const uint8_t candidate = static_cast<uint8_t>(CONFIG_AHD20_EMULATE_ADDR);
+    if (_probesSeen >= CONFIG_AHD20_EMULATE_PROBES) {
+        _claim = Claim::Claimed;
+        ESP_LOGI(TAG, "No device answered %u probe(s) to 0x%02X: address claimed. "
+                      "The master is only told to write its 0x%04X dataset - no data is sent",
+                 static_cast<unsigned>(_probesSeen), candidate, ModbusRegister::DISPLAY);
+    } else {
+        ESP_LOGI(TAG, "Probe to 0x%02X unanswered (%u/%d)", candidate,
+                 static_cast<unsigned>(_probesSeen), CONFIG_AHD20_EMULATE_PROBES);
+    }
+}
+
+void DriverAhd::emulate(const std::vector<uint8_t>& frame)
+{
+    // 1) TX self test, once: the master waits 210-360 ms after the RCD20 write
+    //    acknowledge = the only gap where a frame nobody asked for is harmless
+    if (!_selfTestDone && frame.size() == 7 &&
+        frame[0] == ModbusAddress::SLAVE && frame[1] == ModbusFunction::WRITE &&
+        uint16from2Bytes(frame, 2) == ModbusRegister::DISPLAY &&
+        uint16from2Bytes(frame, 4) == ModbusRegister::DISPLAY_COUNT) {
+
+        _selfTestDone = true;   // armed before the TX: the self test runs once per boot
+        vTaskDelay(pdMS_TO_TICKS(SELF_TEST_DELAY_MS));
+        ESP_LOGI(TAG, "TX self test to the unused address 0x%02X (TX path check)",
+                 ModbusAddress::SELF_TEST);
+        sendFrame({ ModbusAddress::SELF_TEST, ModbusFunction::READ,
+                    0x00, 0x01, 0x00, 0x03 });
     }
 
+    if (_addrInUse) {
+        return; // another device answers there: stay a passive listener
+    }
+
+    const uint8_t candidate = static_cast<uint8_t>(CONFIG_AHD20_EMULATE_ADDR);
+    if (frame[0] != candidate) {
+        return;
+    }
+
+    if (_claim == Claim::Observing) {
+        if (isPointerQuery(frame, candidate)) {
+            // A probe: the master now waits for an answer. Open the window in which a
+            // device could still answer (the RCD20 answers in 20-40 ms)
+            const int64_t now = esp_timer_get_time();
+            if (_lastProbeTime != 0) {
+                ESP_LOGI(TAG, "Probe to 0x%02X seen (%ld ms since the previous probe) - watching for an answer",
+                         candidate, static_cast<long>((now - _lastProbeTime) / 1000));
+            } else {
+                ESP_LOGI(TAG, "Probe to 0x%02X seen - watching for an answer", candidate);
+            }
+            _lastProbeTime = now;
+            _probeDeadline = now + PROBE_WINDOW_US;
+        } else {
+            ESP_LOGW(TAG, "Address 0x%02X is answered by a device (%zu bytes) - not claiming it",
+                     candidate, frame.size());
+            _addrInUse     = true;
+            _probesSeen    = 0;
+            _probeDeadline = 0;
+        }
+        return;
+    }
+
+    onFrameForMe(frame);
 }
+
+void DriverAhd::onFrameForMe(const std::vector<uint8_t>& frame)
+{
+    const uint8_t address = frame[0];
+
+    // The master asks the pointer: announce the 0x00C8 write, i.e. "write your 30
+    // register display dataset to me". We never announce a read: we have no data to
+    // publish on this bus (no room temperature sensor).
+    if (isPointerQuery(frame, address)) {
+        vTaskDelay(pdMS_TO_TICKS(CONFIG_AHD20_EMULATE_DELAY_MS));
+        // pointer answer = 3 registers: [next function][next address][next count].
+        // The function is a 16 bit word too: 0x0010 = master writes the block to us
+        sendFrame(std::vector<uint8_t>{
+            address, ModbusFunction::READ, 0x06,
+            0x00, ModbusFunction::WRITE,
+            static_cast<uint8_t>(ModbusRegister::DISPLAY >> 8),
+            static_cast<uint8_t>(ModbusRegister::DISPLAY & 0xFF),
+            static_cast<uint8_t>(ModbusRegister::DISPLAY_COUNT >> 8),
+            static_cast<uint8_t>(ModbusRegister::DISPLAY_COUNT & 0xFF) });
+        return;
+    }
+
+    // The master writes the display block: store it and acknowledge it exactly like
+    // the RCD20 does, i.e. echo the 6 header bytes (section 3)
+    if (frame[1] == ModbusFunction::WRITE) {
+        const uint16_t start = uint16from2Bytes(frame, 2);
+        const uint16_t count = uint16from2Bytes(frame, 4);
+        if (frame.size() == 68 && start == ModbusRegister::DISPLAY &&
+            count == ModbusRegister::DISPLAY_COUNT &&
+            frame[6] == ModbusRegister::DISPLAY_COUNT * 2) {
+
+            for (size_t i = 0; i < _display.size(); ++i) {
+                _display[i] = uint16from2Bytes(frame, 7 + (2 * i));
+            }
+            ++_displayBlocks;
+
+            vTaskDelay(pdMS_TO_TICKS(CONFIG_AHD20_EMULATE_DELAY_MS));
+            sendFrame(std::vector<uint8_t>{
+                address, ModbusFunction::WRITE,
+                static_cast<uint8_t>(ModbusRegister::DISPLAY >> 8),
+                static_cast<uint8_t>(ModbusRegister::DISPLAY & 0xFF),
+                static_cast<uint8_t>(ModbusRegister::DISPLAY_COUNT >> 8),
+                static_cast<uint8_t>(ModbusRegister::DISPLAY_COUNT & 0xFF) });
+
+            logDisplayBlock();
+            return;
+        }
+        ESP_LOGW(TAG, "Unexpected write from the master (%zu bytes, start 0x%04X, count %u) - not acknowledged",
+                 frame.size(), start, count);
+        return;
+    }
+
+    ESP_LOGW(TAG, "Unsupported request from the master (function 0x%02X, %zu bytes) - ignored",
+             frame[1], frame.size());
+}
+
+void DriverAhd::logDisplayBlock() const
+{
+    const uint16_t clock   = _display[DisplayBlock::CLOCK];
+    const uint8_t  hour    = static_cast<uint8_t>((clock >> 8) & 0x1F);
+    const uint8_t  minute  = static_cast<uint8_t>(clock & 0xFF);
+    const uint8_t  weekday = static_cast<uint8_t>(clock >> 13);
+    const uint8_t  mode    = static_cast<uint8_t>(_display[DisplayBlock::MODE] >> 8);
+    const uint8_t  slot    = static_cast<uint8_t>(_display[DisplayBlock::SLOT_SEL] & 0xFF);
+
+    const char* modeName = "?";
+    switch (mode) {
+        case DisplayBlock::MODE_SCHEDULED:       modeName = "scheduled";       break;
+        case DisplayBlock::MODE_REQUESTED_DAY:   modeName = "requested-day";   break;
+        case DisplayBlock::MODE_REQUESTED_NIGHT: modeName = "requested-night"; break;
+        case DisplayBlock::MODE_OFF:             modeName = "off";             break;
+        default: break;
+    }
+
+    const char* slotName = "-";
+    switch (slot) {
+        case 0x01: slotName = "T1"; break;
+        case 0x02: slotName = "T2"; break;
+        case 0x03: slotName = "T3"; break;
+        case 0x04: slotName = "T4"; break;
+        case 0x0D: slotName = "TR"; break;
+        default: break;
+    }
+
+    const std::string line = std::format(
+        "block #{} | slot 0x{:02X} {} {:+.2f}/{:+.2f} | clock {:02}:{:02} wd {} | day {:.2f} night {:.2f} | mode {} | flags 0x{:04X}",
+        _displayBlocks, slot, slotName,
+        static_cast<int16_t>(_display[DisplayBlock::MEASURED]) / 100.0f,
+        static_cast<int16_t>(_display[DisplayBlock::REQUESTED]) / 100.0f,
+        hour, minute, weekday,
+        static_cast<int16_t>(_display[DisplayBlock::DAY]) / 100.0f,
+        static_cast<int16_t>(_display[DisplayBlock::NIGHT]) / 100.0f,
+        modeName, _display[DisplayBlock::FLAGS]);
+    ESP_LOGI(TAG, "%s", line.c_str());
+}
+
+#endif // CONFIG_AHD20_EMULATE
 
 // Static
 uint8_t DriverAhd::hex_to_val(char ch) {
@@ -421,9 +594,9 @@ uint8_t DriverAhd::checkSum(const std::vector<uint8_t>& bytes, size_t count)
 }
 
 // Static
-void DriverAhd::printVectorInline(const std::vector<uint8_t>& bytes) {
+void DriverAhd::printVectorInline(const std::vector<uint8_t>& bytes, const char* prefix) {
     static constexpr char HEX_DIGITS[] = "0123456789ABCDEF";
-    static constexpr size_t LINE_SIZE = 240; // "DD " per byte + header + margin
+    static constexpr size_t LINE_SIZE = 260; // "DD " per byte + header + prefix + margin
 
     time_t       now;
     struct tm    timeinfo;
@@ -437,13 +610,14 @@ void DriverAhd::printVectorInline(const std::vector<uint8_t>& bytes) {
     char   line[LINE_SIZE];
     size_t len = 0;
 
-    int hdr = snprintf(line, sizeof(line), "%04d-%02d-%02d %02d:%02d:%02d | ",
+    int hdr = snprintf(line, sizeof(line), "%04d-%02d-%02d %02d:%02d:%02d | %s",
                         timeinfo.tm_year + 1900,
                         timeinfo.tm_mon + 1,
                         timeinfo.tm_mday,
                         timeinfo.tm_hour,
                         timeinfo.tm_min,
-                        timeinfo.tm_sec);
+                        timeinfo.tm_sec,
+                        prefix ? prefix : "");
     if (hdr > 0 && static_cast<size_t>(hdr) < sizeof(line)) {
         len = static_cast<size_t>(hdr);
     }

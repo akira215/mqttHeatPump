@@ -393,6 +393,10 @@ cycles heating / cooling / off / DHW; its `P1.10…P1.13` only pick what the dis
   **~30 s (`0x80`)** (min 29 s, max 95 s): the master **is polling those addresses all the time**.
   `0x0A` and `0x14` get the *same* pointer query as `0x03` (read 3 regs at `0x0001`), `0x80` gets
   a read of 3 regs at `0x1000` (a different register layout).
+- A **malformed slave answer is silently ignored**: a pointer answer sent one byte short
+  (`0A 03 06 10 00 C8 00 1E F7` - byte count 6 but only 5 data bytes, the 'next function' word must be
+  16 bit, `00 10`) drew no retry and no exception answer; the master simply went on with its next
+  `0x03` poll (observed 2027-01-02).
 - No retries, no NACK, no exception answer (`func | 0x80`) was ever seen. In particular an
   **unanswered probe is not retried immediately**: right after a `0x0A`/`0x14`/`0x80` frame the
   master goes on with the next `0x03` pointer poll (observed in the same second) and tries that

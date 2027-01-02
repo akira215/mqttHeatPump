@@ -17,18 +17,19 @@
 
 #include <vector>
 #include <stdint.h>
+#include <stddef.h>
 
 // =============================================================================
 // AHD20 Protocol Constants
 // =============================================================================
-// Header is Direction | Address | Packet Type
+// Frame: ':' + ASCII hex bytes + LRC + CR LF
 namespace ModbusASCII
 {
   constexpr uint8_t START_BYTE = 0x3A;
   constexpr uint8_t STOP_BYTE1 = 0x0A;
   constexpr uint8_t STOP_BYTE2 = 0x0D;
 }
-// Packet direction (first byte)
+// Function code (second byte)
 namespace ModbusFunction
 {
   constexpr uint8_t READ  = 0x03;
@@ -38,20 +39,47 @@ namespace ModbusFunction
 // Device addresses (second byte)
 namespace ModbusAddress
 {
-  constexpr uint8_t SLAVE = 0x03;
-
+  constexpr uint8_t SLAVE       = 0x03;  // RCD20 room unit - the only device that answers
+  // Addresses the AHD20 polls regularly and that never answer (doc section 7)
+  constexpr uint8_t CANDIDATE_A = 0x0A;  // pointer query, median period ~62 s
+  constexpr uint8_t CANDIDATE_B = 0x14;  // pointer query, median period ~32 s
+  constexpr uint8_t CANDIDATE_C = 0x80;  // read 3 regs @0x1000 (other layout), ~30 s
+  constexpr uint8_t SELF_TEST   = 0x7E;  // unused: TX self test only, nobody can answer
 }
 
+// Register addresses (16 bit, big endian on the wire)
+namespace ModbusRegister
+{
+  constexpr uint16_t POINTER        = 0x0001;  // 3 regs: [next func][next addr][next count]
+  constexpr uint16_t POINTER_COUNT  = 0x0003;
+  constexpr uint16_t SETTINGS       = 0x00A0;  // usual read: 2 regs (0x00A0 + Tr at 0x00A1)
+  constexpr uint16_t SETTINGS_COUNT = 0x0014;  // the 20-register settings block
+  constexpr uint16_t DISPLAY        = 0x00C8;  // 30 registers written by the master
+  constexpr uint16_t DISPLAY_COUNT  = 0x001E;
+}
 
+// Offsets inside the 30-register display block (index = register - ModbusRegister::DISPLAY)
+// Meaning and certainty of every register: doc/ahd20Protocol.md section 6
+namespace DisplayBlock
+{
+  constexpr size_t SIZE      = ModbusRegister::DISPLAY_COUNT;
+  constexpr size_t CLOCK     = 0x00CA - ModbusRegister::DISPLAY; // (weekday<<13)|(hour<<8)|minute
+  constexpr size_t DAY       = 0x00CB - ModbusRegister::DISPLAY; // requested DAY temperature, 0.01 degC
+  constexpr size_t NIGHT     = 0x00CD - ModbusRegister::DISPLAY; // requested NIGHT temperature
+  constexpr size_t MODE      = 0x00CF - ModbusRegister::DISPLAY; // [mode u8][00]
+  constexpr size_t ECO_TEMP  = 0x00D3 - ModbusRegister::DISPLAY; // ECO requested temperature
+  constexpr size_t SLOT_SEL  = 0x00DC - ModbusRegister::DISPLAY; // [flags][slot]
+  constexpr size_t MEASURED  = 0x00DD - ModbusRegister::DISPLAY; // s16, 0.01 degC
+  constexpr size_t REQUESTED = 0x00DE - ModbusRegister::DISPLAY; // s16, 0.01 degC
+  constexpr size_t FLAGS     = 0x00DF - ModbusRegister::DISPLAY; // bit 3 PARTY, bit 5 ECO
 
-// Operating modes
+  // Operating mode = high byte of the MODE register
+  constexpr uint8_t MODE_SCHEDULED       = 0x00;
+  constexpr uint8_t MODE_REQUESTED_DAY   = 0x01;
+  constexpr uint8_t MODE_REQUESTED_NIGHT = 0x02;
+  constexpr uint8_t MODE_OFF             = 0x03;
+}
 
-
-// =============================================================================
-// Packet Structures
-// =============================================================================
-
-// Generic AHD20 packet header
 
 // =============================================================================
 // Helper Functions

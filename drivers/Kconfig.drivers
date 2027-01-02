@@ -41,6 +41,41 @@ menu "AHD20 driver configuration"
         default 20
         help
             the maximum number of uart_event_t notifications that UART ISR can store in uart_event_queue before the task reads them
+
+    config AHD20_EMULATE
+        bool "Emulate a COM device on the AHD20 bus"
+        default n
+        help
+            Claim one of the addresses the AHD20 polls without an answer and serve it as
+            a slave. The master is only ever told to write its 0x00C8 display dataset to
+            us: no data (no room temperature) is ever sent on the bus.
+
+    config AHD20_EMULATE_ADDR
+        int "Address claimed on the AHD20 bus"
+        depends on AHD20_EMULATE
+        range 1 247
+        default 10
+        help
+            Address claimed once the unanswered probes were counted. 10 = 0x0A
+            (pointer query, median period ~62 s), 20 = 0x14 (pointer query, ~32 s).
+            Only the pointer query layout is supported (0x80 uses another layout).
+
+    config AHD20_EMULATE_PROBES
+        int "Unanswered probes before claiming the address"
+        depends on AHD20_EMULATE
+        range 1 20
+        default 1
+        help
+            Number of probes sent to the address without any answer before the address
+            is taken. Any frame coming from that address cancels the claim.
+
+    config AHD20_EMULATE_DELAY_MS
+        int "Delay before answering a master request (ms)"
+        depends on AHD20_EMULATE
+        range 0 100
+        default 10
+        help
+            The RCD20 answers a request in 20-40 ms.
 endmenu
 
 menu "GPIO Pins layout"
