@@ -195,46 +195,79 @@ A complete `write 0x00C8 x30` as the master sends it, captured 2027-01-02 14:37 
 0A 10 00 C8 00 1E 3C 00 DE 00 65 AE 25 08 02 00 00 08 02 00 00 00 00 00 00 08 02 00 00 06 A4 00 00 17 17 00 00 00 00 04 B0 00 00 03 85 00 00 00 08 EC 78 EC 78 00 01 20 00 00 01 02 58 00 00 01 02 00 1B 12
 ```
 
-68 bytes = 139 ASCII characters between `:` and `CR LF` on the wire (~145 ms at 9600 baud). Registers are big-endian: register `0x00C8 + n` = byte `7 + 2n` (high) and `8 + 2n` (low); the LRC is the last byte. One row per register, its two bytes stacked in the Hex cell (high byte first).
+68 bytes = 139 ASCII characters between `:` and `CR LF` on the wire (~145 ms at 9600 baud). Registers are big-endian: register `0x00C8 + n` = byte `7 + 2n` (high) and `8 + 2n` (low); the LRC is the last byte. One row per register, its two bytes stacked in the Value cell (high byte first), and the low byte index in the Byte cell. UNKNOWN = no meaning established yet.
 
-| Byte | Value | Register | Meaning |
+| Byte | Value | Register | Description |
 | ---: | :---: | :---: | :--- |
 | 0 | `0A` | - | **slave address**: device the block is written to (here `0x0A`) |
 | 1 | `10` | - | **function**: `0x10` = write multiple registers (§3) |
 | 2<br>3 | `00`<br>`C8` | - | **start address**: register `0x00C8` |
 | 4<br>5 | `00`<br>`1E` | - | **register count**: 30 registers |
 | 6 | `3C` | - | **byte count**: 60 = 2 x 30 data bytes (a `0x10` request only) |
-| 7<br>8 | `00`<br>`DE` | `0x00C8` | `0x00DE`: constant, meaning OPEN |
-| 9<br>10 | `00`<br>`65` | `0x00C9` | `0x0065`: constant, meaning OPEN |
-| 11<br>12 | `AE`<br>`25` | `0x00CA` | `0xAE25`: **clock** = `(weekday << 13) \| (hour << 8) \| minute`: weekday **5**, **14:37** |
-| 13<br>14 | `08`<br>`02` | `0x00CB` | `0x0802`: **requested DAY temperature** = **20.50 degC** (0.01 degC units) |
-| 15<br>16 | `00`<br>`00` | `0x00CC` | `0x0000` |
-| 17<br>18 | `08`<br>`02` | `0x00CD` | `0x0802`: **requested NIGHT temperature** = **20.50 degC** |
-| 19<br>20 | `00`<br>`00` | `0x00CE` | `0x0000` |
-| 21<br>22 | `00`<br>`00` | `0x00CF` | `0x0000`: **operating mode** = **Scheduled** (`0x0100` requested day / `0x0200` requested night / `0x0300` off) |
-| 23<br>24 | `00`<br>`00` | `0x00D0` | `0x0000` |
-| 25<br>26 | `08`<br>`02` | `0x00D1` | `0x0802`: **20.50 degC** - constant in every capture (candidate: requested PARTY temperature), OPEN |
-| 27<br>28 | `00`<br>`00` | `0x00D2` | `0x0000` |
-| 29<br>30 | `06`<br>`A4` | `0x00D3` | `0x06A4`: **ECO requested temperature** = **17.00 degC** |
-| 31<br>32 | `00`<br>`00` | `0x00D4` | `0x0000` |
-| 33<br>34 | `17`<br>`17` | `0x00D5` | `0x1717`: **end time of the user function**, `[hh][mm]` in hex = **17:17** (encoding OPEN) |
-| 35<br>36 | `00`<br>`00` | `0x00D6` | `0x0000` |
-| 37<br>38 | `00`<br>`00` | `0x00D7` | `0x0000` |
-| 39<br>40 | `04`<br>`B0` | `0x00D8` | `0x04B0`: **HOLIDAY requested temperature** = **12.00 degC** |
-| 41<br>42 | `00`<br>`00` | `0x00D9` | `0x0000` |
-| 43<br>44 | `03`<br>`85` | `0x00DA` | `0x0385`: **HOLIDAY end date** = **9/01** (`[day][month]` as a decimal number) |
-| 45<br>46 | `00`<br>`00` | `0x00DB` | `0x0000` |
-| 47<br>48 | `00`<br>`08` | `0x00DC` | `0x0008`: **slot selector** `[flags][slot]` = flags `0x00`, **slot `0x08`** (unused slot) |
-| 49<br>50 | `EC`<br>`78` | `0x00DD` | `0xEC78`: **-50.00 degC** - **measured temperature** of the slot (`0xEC78` = not connected) |
-| 51<br>52 | `EC`<br>`78` | `0x00DE` | `0xEC78`: **-50.00 degC** - **requested or calculated temperature** of the slot |
-| 53<br>54 | `00`<br>`01` | `0x00DF` | `0x0001`: **active user-function flags** (bit 3 = PARTY, bit 5 = ECO; `0x0600` base in the night captures vs `0x0001` here, OPEN) |
-| 55<br>56 | `20`<br>`00` | `0x00E0` | `0x2000`: bit 0 = HOLIDAY, seen once |
-| 57<br>58 | `00`<br>`01` | `0x00E1` | `0x0001`: constant, OPEN |
-| 59<br>60 | `02`<br>`58` | `0x00E2` | `0x0258`: **frost / heating-off requested temperature** = **6.00 degC** |
-| 61<br>62 | `00`<br>`00` | `0x00E3` | `0x0000` |
-| 63<br>64 | `01`<br>`02` | `0x00E4` | `0x0102`: was `0x0101`, changed to `0x0102` in the 2027-01-02 captures; setting revision? OPEN |
-| 65<br>66 | `00`<br>`1B` | `0x00E5` | `0x001B`: constant, OPEN |
+| 7<br>8 | `00`<br>`DE` | `0x00C8` | UNKNOWN (constant in every capture) |
+| 9<br>10 | `00`<br>`65` | `0x00C9` | UNKNOWN (constant in every capture) |
+| 11<br>12 | `AE`<br>`25` | `0x00CA` | **clock** = `(weekday << 13) \| (hour << 8) \| minute`: weekday **5**, **14:37** |
+| 13<br>14 | `08`<br>`02` | `0x00CB` | **requested DAY temperature** = **20.50 degC** (0.01 degC units) |
+| 15<br>16 | `00`<br>`00` | `0x00CC` | UNKNOWN (`0x0000` in every capture) |
+| 17<br>18 | `08`<br>`02` | `0x00CD` | **requested NIGHT temperature** = **20.50 degC** |
+| 19<br>20 | `00`<br>`00` | `0x00CE` | UNKNOWN (`0x0000` in every capture) |
+| 21<br>22 | `00`<br>`00` | `0x00CF` | **operating mode** = **Scheduled** (`0x0100` requested day / `0x0200` requested night / `0x0300` off) |
+| 23<br>24 | `00`<br>`00` | `0x00D0` | UNKNOWN (`0x0000` in every capture) |
+| 25<br>26 | `08`<br>`02` | `0x00D1` | UNKNOWN (`0x0802` = **20.50 degC** in every capture; candidate: requested PARTY temperature) |
+| 27<br>28 | `00`<br>`00` | `0x00D2` | UNKNOWN (`0x0000` in every capture) |
+| 29<br>30 | `06`<br>`A4` | `0x00D3` | **ECO requested temperature** = **17.00 degC** |
+| 31<br>32 | `00`<br>`00` | `0x00D4` | UNKNOWN (`0x0000` in every capture) |
+| 33<br>34 | `17`<br>`17` | `0x00D5` | **end time of the user function**: `[hh][mm]` in hex = **17:17** (encoding OPEN) |
+| 35<br>36 | `00`<br>`00` | `0x00D6` | UNKNOWN (`0x0000` in every capture) |
+| 37<br>38 | `00`<br>`00` | `0x00D7` | UNKNOWN (`0x0000` in every capture) |
+| 39<br>40 | `04`<br>`B0` | `0x00D8` | **HOLIDAY requested temperature** = **12.00 degC** |
+| 41<br>42 | `00`<br>`00` | `0x00D9` | UNKNOWN (`0x0000` in every capture) |
+| 43<br>44 | `03`<br>`85` | `0x00DA` | **HOLIDAY end date** = **9/01** (`[day][month]` as a decimal number) |
+| 45<br>46 | `00`<br>`00` | `0x00DB` | UNKNOWN (`0x0000` in every capture) |
+| 47<br>48 | `00`<br>`08` | `0x00DC` | **slot selector** `[flags][slot]` = flags `0x00`, **slot `0x08`** (unused slot) |
+| 49<br>50 | `EC`<br>`78` | `0x00DD` | **measured temperature** of the slot = **-50.00 degC** (`0xEC78` = not connected) |
+| 51<br>52 | `EC`<br>`78` | `0x00DE` | **requested or calculated temperature** of the slot = **-50.00 degC** |
+| 53<br>54 | `00`<br>`01` | `0x00DF` | **active user-function flags** (bit 3 = PARTY, bit 5 = ECO; the `0x0600` base of the night captures is UNKNOWN) |
+| 55<br>56 | `20`<br>`00` | `0x00E0` | UNKNOWN (`0x2000`; bit 0 was set once while HOLIDAY was selected) |
+| 57<br>58 | `00`<br>`01` | `0x00E1` | UNKNOWN (constant in every capture) |
+| 59<br>60 | `02`<br>`58` | `0x00E2` | **frost / heating-off requested temperature** = **6.00 degC** |
+| 61<br>62 | `00`<br>`00` | `0x00E3` | UNKNOWN (`0x0000` in every capture) |
+| 63<br>64 | `01`<br>`02` | `0x00E4` | UNKNOWN (`0x0101` changed to `0x0102` on 2027-01-02; candidate: settings revision) |
+| 65<br>66 | `00`<br>`1B` | `0x00E5` | UNKNOWN (constant in every capture) |
 | 67 | `12` | - | **LRC**: two's complement of the 8-bit sum of bytes 0..66 (§2) |
+
+### Example: the 15 slots of one round (2027-01-02, `logs cmts/2027-01-02-15h47.txt`)
+
+One complete round of the display block as written to the device at `0x0A` (a round = 32 writes, each
+slot twice, §7 "A second device answering"). First occurrence of every slot:
+
+| Slot | `flags` (`0x00DC` high) | `0x00DD` measured | `0x00DE` requested / calculated | First seen | Reading |
+| :---: | :---: | :---: | :---: | :---: | :--- |
+| `0x01` | `0x04` | `0x0B2C` = **28.60** | `0x0AC9` = 27.61 | 15:44:52 | **T1** stand-pipe / leaving water |
+| `0x02` | `0x03` | `0x029E` = **6.70** | `0x02E8` = 7.44 | 15:44:54 | **T2** outdoor |
+| `0x03` | `0x0B` | `0x116C` = **44.60** | `0x0CBD` = 32.61 | 15:44:57 | **T3** heat source |
+| `0x04` | `0x06` | `0x0A46` = **26.30** | `0xEC78` = -50.00 | 15:45:01 | **T4** return water (no calculated value) |
+| `0x05` | `0x00` | `0xEC78` = -50.00 | `0xEC78` = -50.00 | 15:45:03 | empty |
+| `0x06` | `0x00` | `0xEC78` = -50.00 | `0xEC78` = -50.00 | 15:45:06 | empty |
+| `0x07` | `0x00` | `0xEC78` = -50.00 | `0xEC78` = -50.00 | 15:45:08 | empty |
+| `0x08` | `0x00` | `0xEC78` = -50.00 | `0xEC78` = -50.00 | 15:45:11 | empty |
+| `0x09` | `0x00` | `0xEC78` = -50.00 | `0xEC78` = -50.00 | 15:45:13 | empty |
+| `0x0A` | `0x00` | `0xEC78` = -50.00 | `0xEC78` = -50.00 | 15:45:16 | empty |
+| `0x0B` | `0x00` | `0xEC78` = -50.00 | `0xEC78` = -50.00 | 15:45:18 | empty |
+| `0x0C` | `0x00` | `0xEC78` = -50.00 | `0xEC78` = -50.00 | 15:45:21 | empty |
+| `0x0D` | `0x01` | `0x080C` = **20.60** | `0x0802` = 20.50 | 15:45:23 | **TR** room temperature / requested in force |
+| `0x0E` | `0x00` | `0xEC78` = -50.00 | `0xEC78` = -50.00 | 15:45:26 | empty |
+| `0x0F` | `0x00` | `0x0000` = 0.00 | `0x0000` = 0.00 | 15:44:51 | empty, but **0.00** instead of the sentinel |
+
+- Order and cadence of the round: `0x0F` 15:44:51, `0x01` 15:44:52, `0x02` 15:44:54, `0x03` 15:44:57,
+  `0x04` 15:45:01, `0x05` 15:45:03 ... `0x0D` 15:45:23, `0x0E` 15:45:26 -> **16 slots in ~40 s**
+  (each slot written twice, ~1.25 s per write, 2.5 s per slot).
+- `flags` (high byte of `0x00DC`) is **non-zero only on the populated slots** (`0x04`, `0x03`,
+  `0x0B`, `0x06`, `0x01`), so it is a per-item type code, not a valid bit. The RCD20 display-item
+  list (`P1.10`/`P1.11` in the RCD20 manual: 1 room temperature, 2 time, 3 date, 4 year, 5 humidity,
+  6 air quality, 7 auxiliary sensor, 8 outdoor temperature, 11..22 T1..T22 controller sensor) only
+  matches for TR (`0x01`); the four sensor codes do not (`0x04`, `0x03`, `0x0B`, `0x06`) -> the code
+  table is AHD20-side, OPEN.
 
 ## 6. Register map (RCD20 registers, slave `0x03`)
 
@@ -315,6 +348,28 @@ Scheme 360 shows **no BUS device** (the BUS arrow only appears in 360b) and all 
 sensors wired - which is why slots `0x01`..`0x04` + `0x0D` are the populated ones.
 Manual p. 59: "sensor function depends on the hydraulic diagram and setup"; **T4 can also be an
 AUX external-actuation input** (parameter S1.9) - then slot `0x04` is not a temperature any more.
+
+### The slots that stay empty (`0x05`..`0x0C`, `0x0E`, `0x0F`)
+
+All 21 `logs cmts/` captures (2027-01-01 + 2027-01-02, ~2.5 h) agree: slots `0x05`..`0x0C` and
+`0x0E` always read `-50.00 / -50.00` and slot `0x0F` always `0.00 / 0.00`, all with `flags` =
+`0x00` - **including `2027-01-02-01h31` ("pump off"), which did cover all 15 slots**. Nothing in
+the block moved when the pump stopped, so neither the **pump state** nor the **3-way valve
+position** is carried by these slots. What is left, from the manuals:
+
+- **TA** - outdoor temperature *obtained through the bus connection* (AHD20 manual p. 11): scheme 360
+  has no BUS device, so such a slot would show the `-50.00` "not connected" sentinel.
+- **TQ** - heat source temperature *obtained through the bus connection* (same page), same reason.
+- **RCD20 auxiliary sensor** (display code 7) and the RCD20 options **humidity** (5) and
+  **air quality** (6): they only exist on the RCD20 models that have them -> `-50.00` with a plain
+  RCD20.
+- **T5..T22 "controller sensor"** (RCD20 display codes 12..22): this controller only has T1..T4.
+- `0x0F` is the odd one: `0.00 / 0.00` instead of the `-50.00` sentinel, i.e. its "nothing" is 0 -
+  candidate: a numeric status / counter / error item (OPEN).
+
+How to tell them apart: give one of those sources a value and watch which slot starts carrying it -
+a BUS device (scheme 360b) for TA/TQ, an RCD20 AUX sensor, `S1.6`/`S1.7` switched to "room sensor";
+or provoke a fault (disconnect a sensor) and watch `0x0F`.
 
 ### `0x00A0`..`0x00B3` settings block (20 registers, read when the slave announces it)
 
@@ -461,10 +516,16 @@ cycles heating / cooling / off / DHW; its `P1.10…P1.13` only pick what the dis
 - The master **round-robins between the slaves it has**: one announced block per device per turn -
   `0x03` pointer + block, `0x0A` pointer + block, `0x03` pointer + block, ... Both dialogs run side
   by side and stay clean (no LRC error, no missing frame, the room unit's blocks keep coming).
-- Each device gets **its own slot rotation**: the room unit went `0x01, 0x02, 0x03, ...` in order,
-  the device at `0x0A` started at `0x06` and received `0x07` twice in a row; both devices can
-  carry different slots at the same moment (`0x03` = `0x08` while `0x0A` = `0x07`). OPEN: whether
-  the master keeps one slot pointer per device.
+- **One slot per round, shared by the devices that get a write** (answered 2027-01-02): the slot
+  only advances when the room unit takes a `write 0x00C8 x30` block - its pointer answers alternate
+  `write 0x00C8 x30` / `read 0x00A0 x2`, so the slot moves every second exchange. A device that
+  announces a write in **every** turn therefore receives each slot **twice** in a row: once in the
+  round where the room unit writes, once in the round where the room unit takes its
+  `read 0x00A0 x2`. Measured on `0x0A`: `04, 05, 05, 06, 06, 07, 07, ... 0F, 0F, 01, 01, ...`
+  while the room unit gets each slot once. Both devices always carry the **same** slot in the same
+  round (T3 in the `0x03` block at 15:30:04 and in the `0x0A` block at 15:30:04 are the same
+  bytes `0F 78 / 0C F4`). One round = 16 slots: ~39 s on the room unit, 32 blocks ~40 s on `0x0A`
+  (~1.25 s per block) -> every temperature is refreshed every ~40 s on both devices.
 - The rest of the block is **identical for both devices** (same static registers, same
   setpoints / mode / clock) - only the slot under refresh differs.
 - The master accepted a pointer answer that arrived **~10 ms** after its request (it was still

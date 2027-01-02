@@ -55,6 +55,7 @@ namespace ModbusRegister
   constexpr uint16_t SETTINGS_COUNT = 0x0014;  // the 20-register settings block
   constexpr uint16_t DISPLAY        = 0x00C8;  // 30 registers written by the master
   constexpr uint16_t DISPLAY_COUNT  = 0x001E;
+  constexpr uint16_t DISPLAY_SLOT_SELECTOR = 0x00DC;  // [flags][slot] inside the display block
 }
 
 // Offsets inside the 30-register display block (index = register - ModbusRegister::DISPLAY)
@@ -67,7 +68,7 @@ namespace DisplayBlock
   constexpr size_t NIGHT     = 0x00CD - ModbusRegister::DISPLAY; // requested NIGHT temperature
   constexpr size_t MODE      = 0x00CF - ModbusRegister::DISPLAY; // [mode u8][00]
   constexpr size_t ECO_TEMP  = 0x00D3 - ModbusRegister::DISPLAY; // ECO requested temperature
-  constexpr size_t SLOT_SEL  = 0x00DC - ModbusRegister::DISPLAY; // [flags][slot]
+  constexpr size_t SLOT_SEL  = ModbusRegister::DISPLAY_SLOT_SELECTOR - ModbusRegister::DISPLAY; // [flags][slot]
   constexpr size_t MEASURED  = 0x00DD - ModbusRegister::DISPLAY; // s16, 0.01 degC
   constexpr size_t REQUESTED = 0x00DE - ModbusRegister::DISPLAY; // s16, 0.01 degC
   constexpr size_t FLAGS     = 0x00DF - ModbusRegister::DISPLAY; // bit 3 PARTY, bit 5 ECO
@@ -77,6 +78,13 @@ namespace DisplayBlock
   constexpr uint8_t MODE_REQUESTED_DAY   = 0x01;
   constexpr uint8_t MODE_REQUESTED_NIGHT = 0x02;
   constexpr uint8_t MODE_OFF             = 0x03;
+
+  // Slot selector values = low byte of the register 0x00DC
+  constexpr uint8_t SLOT_T1 = 0x01;
+  constexpr uint8_t SLOT_T2 = 0x02;
+  constexpr uint8_t SLOT_T3 = 0x03;
+  constexpr uint8_t SLOT_T4 = 0x04;
+  constexpr uint8_t SLOT_TR = 0x0D;  // room temperature
 }
 
 

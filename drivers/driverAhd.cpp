@@ -14,7 +14,6 @@
 #include <numeric> // Required for std::accumulate
 #include <cmath>
 #include <cstring>
-#include <format>
 
 #include <time.h>
 #include <sys/time.h>
@@ -478,7 +477,6 @@ void DriverAhd::onFrameForMe(const std::vector<uint8_t>& frame)
             for (size_t i = 0; i < _display.size(); ++i) {
                 _display[i] = uint16from2Bytes(frame, 7 + (2 * i));
             }
-            ++_displayBlocks;
 
             vTaskDelay(pdMS_TO_TICKS(CONFIG_AHD20_EMULATE_DELAY_MS));
             sendFrame(std::vector<uint8_t>{
@@ -488,7 +486,7 @@ void DriverAhd::onFrameForMe(const std::vector<uint8_t>& frame)
                 static_cast<uint8_t>(ModbusRegister::DISPLAY_COUNT >> 8),
                 static_cast<uint8_t>(ModbusRegister::DISPLAY_COUNT & 0xFF) });
 
-            logDisplayBlock();
+            onMasterWrite(frame);
             return;
         }
         ESP_LOGW(TAG, "Unexpected write from the master (%zu bytes, start 0x%04X, count %u) - not acknowledged",
@@ -500,44 +498,39 @@ void DriverAhd::onFrameForMe(const std::vector<uint8_t>& frame)
              frame[1], frame.size());
 }
 
-void DriverAhd::logDisplayBlock() const
+// Called for every 0x10 (write) frame the master sends to our address: the payload is
+// the 30-register display dataset (doc/ahd20Protocol.md section 6)
+void DriverAhd::onMasterWrite(const std::vector<uint8_t>& frame)
 {
-    const uint16_t clock   = _display[DisplayBlock::CLOCK];
-    const uint8_t  hour    = static_cast<uint8_t>((clock >> 8) & 0x1F);
-    const uint8_t  minute  = static_cast<uint8_t>(clock & 0xFF);
-    const uint8_t  weekday = static_cast<uint8_t>(clock >> 13);
-    const uint8_t  mode    = static_cast<uint8_t>(_display[DisplayBlock::MODE] >> 8);
-    const uint8_t  slot    = static_cast<uint8_t>(_display[DisplayBlock::SLOT_SEL] & 0xFF);
-
-    const char* modeName = "?";
-    switch (mode) {
-        case DisplayBlock::MODE_SCHEDULED:       modeName = "scheduled";       break;
-        case DisplayBlock::MODE_REQUESTED_DAY:   modeName = "requested-day";   break;
-        case DisplayBlock::MODE_REQUESTED_NIGHT: modeName = "requested-night"; break;
-        case DisplayBlock::MODE_OFF:             modeName = "off";             break;
-        default: break;
+    if (frame.size() < (7 + (2 * DisplayBlock::SIZE) + 1)) {
+        ESP_LOGW(TAG, "Master write: frame too short (%zu bytes)", frame.size());
+        return;
     }
 
-    const char* slotName = "-";
+    // register 0x00DC of the block = [flags][slot]: the slot the master refreshes now
+    const uint16_t selector = uint16from2Bytes(frame, 7 + (2 * DisplayBlock::SLOT_SEL));
+    const uint8_t  slot     = static_cast<uint8_t>(selector & 0xFF);
+
     switch (slot) {
-        case 0x01: slotName = "T1"; break;
-        case 0x02: slotName = "T2"; break;
-        case 0x03: slotName = "T3"; break;
-        case 0x04: slotName = "T4"; break;
-        case 0x0D: slotName = "TR"; break;
-        default: break;
+        case DisplayBlock::SLOT_T1: 
+            ESP_LOGI(TAG, "Master write 0x00DC=0x%04X: slot 0x%02X = T1", selector, slot); 
+            break;
+        case DisplayBlock::SLOT_T2: 
+            ESP_LOGI(TAG, "Master write 0x00DC=0x%04X: slot 0x%02X = T2", selector, slot); 
+            break;
+        case DisplayBlock::SLOT_T3: 
+            ESP_LOGI(TAG, "Master write 0x00DC=0x%04X: slot 0x%02X = T3", selector, slot); 
+            break;
+        case DisplayBlock::SLOT_T4: 
+            ESP_LOGI(TAG, "Master write 0x00DC=0x%04X: slot 0x%02X = T4", selector, slot); 
+            break;
+        case DisplayBlock::SLOT_TR: 
+            ESP_LOGI(TAG, "Master write 0x00DC=0x%04X: slot 0x%02X = TR", selector, slot); 
+            break;
+        default:                    
+            ESP_LOGI(TAG, "Master write 0x00DC=0x%04X: slot 0x%02X (unused)", selector, slot); 
+            break;
     }
-
-    const std::string line = std::format(
-        "block #{} | slot 0x{:02X} {} {:+.2f}/{:+.2f} | clock {:02}:{:02} wd {} | day {:.2f} night {:.2f} | mode {} | flags 0x{:04X}",
-        _displayBlocks, slot, slotName,
-        static_cast<int16_t>(_display[DisplayBlock::MEASURED]) / 100.0f,
-        static_cast<int16_t>(_display[DisplayBlock::REQUESTED]) / 100.0f,
-        hour, minute, weekday,
-        static_cast<int16_t>(_display[DisplayBlock::DAY]) / 100.0f,
-        static_cast<int16_t>(_display[DisplayBlock::NIGHT]) / 100.0f,
-        modeName, _display[DisplayBlock::FLAGS]);
-    ESP_LOGI(TAG, "%s", line.c_str());
 }
 
 #endif // CONFIG_AHD20_EMULATE

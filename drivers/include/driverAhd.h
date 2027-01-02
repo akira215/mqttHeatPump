@@ -69,7 +69,6 @@ class DriverAhd final
 
     // --- the 0x00C8 block the master writes to us ---
     std::array<uint16_t, DisplayBlock::SIZE> _display {};
-    uint32_t     _displayBlocks = 0;
 
 public:
     DriverAhd();
@@ -91,9 +90,9 @@ private:
     void emulate(const std::vector<uint8_t>& frame);
     void checkProbeDeadline();
     void onFrameForMe(const std::vector<uint8_t>& frame);
+    void onMasterWrite(const std::vector<uint8_t>& frame);
     void sendFrame(const std::vector<uint8_t>& frame);
     bool isOwnEcho(const std::vector<uint8_t>& frame) const;
-    void logDisplayBlock() const;
     static bool isPointerQuery(const std::vector<uint8_t>& frame, uint8_t address);
 
     // Helper function to convert a single hex char to its 4-bit numeric value
