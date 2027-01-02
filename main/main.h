@@ -49,7 +49,14 @@ private:
     }; // to send message to mqtt broker
     
     std::array<MqttMessage, DeviceDatas::kCount> _messages {};
-    static void startLocalNtpSync();
+
+    // --- device clock: synchronized on the Daikin master clock (`0x31`), no NTP ---
+    bool _clockSynced = false;              // our RTC is set on the Daikin clock
+
+    // Set the RTC on the last Daikin master clock (false while no valid clock)
+    bool syncClockFromDaikin();
+    // periodic resync callback (esp_timer context)
+    void onClockResync(void);
 
     // one-shot scheduled task callback (esp_timer context)
     void onStartupForceReport(void);

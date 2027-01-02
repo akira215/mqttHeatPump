@@ -5,15 +5,18 @@
 
 #include "config_json.h"
 #include "scheduledTask.h"
+#include "periodicSoftTask.h"
 
 #include <format>
 #include <time.h>
 #include <sys/time.h>
-#include "esp_netif_sntp.h"
 
 #include <esp_log.h>
 
 static const char *TAG = "MainApp";
+
+// The device clock is taken from the Daikin master clock: resynchronized once a day
+static constexpr uint64_t CLOCK_RESYNC_PERIOD_MS = 24ULL * 60ULL * 60ULL * 1000ULL;
 
 GpioOutput Main::_led { (gpio_num_t)CONFIG_PIN_LED };
 DeviceDatas Main::_deviceDatas{};
@@ -33,45 +36,72 @@ Main::Main()
     _led.on();
 }
 
-// Static
-void Main::startLocalNtpSync()
+// Set our RTC on the Daikin master clock: the `0x31` request the master sends to us
+// carries its date/time (payload 6..11 = YY MM DD HH MM SS) which is local time, so it
+// is converted to the epoch with CONFIG_TIMEZONE (mktime handles CET/CEST).
+// The Daikin clock is the only time source of the device - there is no NTP.
+// Note: the clock is invalid until the first sync (time() returns 1970), and the
+// Daikin side itself is only valid once its year is > 2000.
+bool Main::syncClockFromDaikin()
 {
-
-    static bool ntp_started = false;
-    if (ntp_started) {
-        return;
-    }
-    ntp_started = true;
-
-    // 1. Set Paris timezone with automatic summer/winter change
-    setenv("TZ", CONFIG_TIMEZONE, 1);
-    tzset();
-
-    // 2. Configure SNTP using your local hostname (resolved via Border Router DNS64)
-    esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG(CONFIG_NTP_SERVER_NAME);
-    esp_netif_sntp_init(&config);
-
-    ESP_LOGI(TAG, "SNTP initialized with local hostname");
-
-     // Wait for time synchronization
-    time_t now = 0;
-    struct tm timeinfo = { };
-    int retry = 0;
-    const int retry_count = 15;
-
-    while (esp_netif_sntp_sync_wait(pdMS_TO_TICKS(2000)) == ESP_ERR_TIMEOUT && ++retry < retry_count) {
-        ESP_LOGI(TAG, "Waiting for local NTP sync... (%d/%d)", retry, retry_count);
+    if (!_daikin) {
+        return false;
     }
 
-    time(&now);
-    localtime_r(&now, &timeinfo);
-    ESP_LOGI(TAG, "Synced time (UTC): %s", asctime(&timeinfo));
+    DateTimePacket::Clock clock;
+    uint32_t ageMs = 0;
+    if (!_daikin->getMasterClock(clock, ageMs)) {
+        return false; // no valid Daikin clock received yet
+    }
 
+    struct tm t = {};
+    t.tm_year  = clock.year - 1900;
+    t.tm_mon   = clock.month - 1;
+    t.tm_mday  = clock.day;
+    t.tm_hour  = clock.hour;
+    t.tm_min   = clock.minute;
+    t.tm_sec   = clock.second;
+    t.tm_isdst = -1; // summer/winter time decided by CONFIG_TIMEZONE
+    const time_t epoch = mktime(&t);
+    if (epoch <= 0) {
+        ESP_LOGW(TAG, "Daikin clock %04d-%02d-%02d %02d:%02d:%02d is not a valid date",
+                 clock.year, clock.month, clock.day, clock.hour, clock.minute, clock.second);
+        return false;
+    }
+
+    // The sample is up to ~2 s old (one 0x31 per bus cycle): add its age so that the
+    // seconds match the heat pump display
+    struct timeval tv = {};
+    tv.tv_sec  = epoch + static_cast<time_t>(ageMs / 1000u);
+    tv.tv_usec = static_cast<suseconds_t>((ageMs % 1000u) * 1000u);
+    if (settimeofday(&tv, nullptr) != 0) {
+        ESP_LOGW(TAG, "settimeofday() failed");
+        return false;
+    }
+
+    ESP_LOGI(TAG, "Clock synchronized on the Daikin master clock: %04d-%02d-%02d %02d:%02d:%02d (sample age %lu ms)",
+             clock.year, clock.month, clock.day, clock.hour, clock.minute, clock.second,
+             static_cast<unsigned long>(ageMs));
+    return true;
+}
+
+// Once a day: resync our RTC on the Daikin master clock (esp_timer task context)
+void Main::onClockResync(void)
+{
+    if (!syncClockFromDaikin()) {
+        ESP_LOGW(TAG, "Clock resync: no valid Daikin clock received yet");
+    }
 }
 
 void Main::setup(void)
 {
     ESP_LOGI(TAG,"---------- Starting App V0.3----------");
+
+    // The device clock is synchronized on the Daikin clock, which is local time:
+    // the timezone is needed to convert it to/from the epoch (mktime / localtime)
+    setenv("TZ", CONFIG_TIMEZONE, 1);
+    tzset();
+
     // Thread Network (mqtt iniitialized after thread connection is ok)
     
     _thread = new Thread();
@@ -84,6 +114,10 @@ void Main::setup(void)
         _daikin = new DriverDaikin(&_deviceDatas, _hbs);
 
         _hbs->registerCallback(&DriverDaikin::onDataReceived, _daikin);
+
+        // The first clock sync happens in run() as soon as the Daikin clock is valid,
+        // then our RTC is resynchronized once a day
+        new PeriodicSoftTask(&Main::onClockResync, this, CLOCK_RESYNC_PERIOD_MS, "clockResync");
 
         //_hbs->start();
     #endif
@@ -119,10 +153,6 @@ void  Main::threadEvent(esp_openthread_event_t eventId)
         _mqtt->enqueueData(std::string(CONFIG_TOPIC_BASE) + "status/ipv6", 
                     _thread->getIpv6(), 2, 1);
 
-    } else if (eventId == OPENTHREAD_EVENT_SET_DNS_SERVER) {
-        ESP_LOGI(TAG, "Thread event set DNS server");
-        // synchronise time
-        startLocalNtpSync();
     }
    
 }
@@ -228,6 +258,12 @@ void Main::onStartupForceReport(void)
 
 void Main::run(void)
 {
+    if (!_clockSynced) {
+        // The Daikin master clock is the only time source: take it as soon as it is
+        // valid (our RTC stays at 1970 until then)
+        _clockSynced = syncClockFromDaikin();
+    }
+
     if (!_mqtt || !_mqtt->isConnected()) {
         // to avoid triggering the timer before mqtt connect
         vTaskDelay(pdMS_TO_TICKS(2000));

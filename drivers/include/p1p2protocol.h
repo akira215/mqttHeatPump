@@ -59,7 +59,7 @@ namespace PacketType
   constexpr uint8_t OPERATION_CONTROL = 0x38;
   constexpr uint8_t COUNTER_ALARM = 0x39;
   constexpr uint8_t UNKNOWN_3A = 0x3A;
-  constexpr uint8_t UNKNOWN_31 = 0x31;
+  constexpr uint8_t AUX_CONTROLLER_ID_DATE_TIME = 0x31; // aux controller identity + the master's date/time (echoed)
   constexpr uint8_t UNKNOWN_3B = 0x3B;
   constexpr uint8_t UNKNOWN_3C = 0x3C;
   constexpr uint8_t UNKNOWN_3E = 0x3E;
@@ -110,6 +110,30 @@ namespace TemperaturePacket
 namespace TimeAndStatusPacket
 {
     constexpr size_t VALVE_3_WAY     = 9 + P1P2::HEADER_SIZE;
+}
+
+// Packet Type 0x31 - auxiliary controller channel: identity + the master's date/time,
+// echoed back identically by the real controllers (F0 / F1). `00 Fx 31` request and
+// `40 Fx 31` answer, payload 6..11 = one byte per field, plain binary, year = 2000 + byte.
+namespace DateTimePacket
+{
+    constexpr size_t YEAR   = 6  + P1P2::HEADER_SIZE; // abs 9  : 20YY (0x1A = 2026)
+    constexpr size_t MONTH  = 7  + P1P2::HEADER_SIZE; // abs 10
+    constexpr size_t DAY    = 8  + P1P2::HEADER_SIZE; // abs 11
+    constexpr size_t HOUR   = 9  + P1P2::HEADER_SIZE; // abs 12
+    constexpr size_t MINUTE = 10 + P1P2::HEADER_SIZE; // abs 13
+    constexpr size_t SECOND = 11 + P1P2::HEADER_SIZE; // abs 14
+
+    /// @brief The 6 date/time bytes unpacked (as sent by the master, local time)
+    struct Clock
+    {
+        uint16_t year   = 0; // full year, e.g. 2027
+        uint8_t  month  = 0; // 1..12
+        uint8_t  day    = 0; // 1..31
+        uint8_t  hour   = 0; // 0..23
+        uint8_t  minute = 0; // 0..59
+        uint8_t  second = 0; // 0..59
+    };
 }
 
 // Packet Type 0x13 - Soft version DHW target and flowrate readings

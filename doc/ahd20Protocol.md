@@ -180,11 +180,18 @@ Notes on the answer of a read:
 - The pointer answer itself is an ordinary `0x03` answer of 3 registers (`06` bytes).
 - In every captured cycle the slave announced **only** these two operations
   (`03 00 A0 00 02` and `10 00 C8 00 1E`, 31 times each).
+- **Third variant, seen 8 times in the 2027-01-02 `logs cmts/` captures**: the pointer answer
+  `03 03 06 00 03 00 A0 00 14 3D` announces a **read of 20 registers at `0x00A0`** (count `0x14`).
+  The master then asks `03 03 00 A0 00 14 46` and gets a 44-byte answer
+  (`03 03 28` + 40 data bytes + LRC). That block is the room unit's **settings block**
+  (§6, "`0x00A0`..`0x00B3` settings block"). The count in the pointer answer is therefore a
+  per-exchange choice of the slave, not a fixed value.
 
 ## 6. Register map (RCD20 registers, slave `0x03`)
 
 **Every address below is a register of the RCD20** (the slave). The AHD20 (master) **reads**
-`0x0001` and `0x00A0`/`0x00A1`, and **writes** the 30-register display block `0x00C8`..`0x00E5`.
+`0x0001`, `0x00A0`/`0x00A1` (usually) or `0x00A0`..`0x00B3` (when announced, §5), and **writes**
+the 30-register display block `0x00C8`..`0x00E5`.
 Modbus framing: big-endian u16 per register, `0x03` read / `0x10` write (§2, §3).
 
 | Register | Description of content | Value format | Certainty |
@@ -194,30 +201,32 @@ Modbus framing: big-endian u16 per register, `0x03` read / `0x10` write (§2, §
 | `0x00A1` | **Tr** = room temperature measured by the RCD20 | u16, **0.01 degC** (`0x0802` = 20.50, `0x07E4` = 20.20) | **VERIFIED** (header + slot `0x0D` echo) |
 | `0x00C8` | `0x00DE` (222), constant in all captures | u16 | OBSERVED / OPEN |
 | `0x00C9` | `0x0065` (101), constant | u16 | OBSERVED / OPEN |
-| `0x00CA` | `7222`/`7223`/`7220` (June) · `922D` (17:59) · `960F` (22:28, 3-way 1) · `970F` (23:28, 3-way 3.9) | u16 bitfield | OBSERVED / OPEN (only bit 8 changed when the valve moved - see the verified captures) |
-| `0x00CB` | `0x0802` = **20.50 degC** = setpoint | u16, 0.01 degC | value **VERIFIED**, role vs `0x00D1` OPEN |
+| `0x00CA` | **Clock**: `value = (day << 13) | (hour << 8) | minute` — minutes in the low byte, **hour 0-23 in bits 8-12**, day counter in bits 13-15 (`960F` = day 4 22:15, `970F` = day 4 23:15, `A10E` = day 5 01:14, `A201` = day 5 02:01, `A13B` = day 5 01:59) | packed time u16 | **VERIFIED** against the `logs cmts/` header times (the AHD20 clock runs ≈ 14 min behind the logger; day counter 4 = Jan 1, 5 = Jan 2) |
+| `0x00CB` | **Requested DAY temperature** | u16, 0.01 degC (`0x0802` = 20.50, `0x0708` = 18.00, `0x0866` = 21.50) | **VERIFIED** (follows the day-setpoint changes from the RCD20 **and** from the AHD20; `0x00CD` does not) |
 | `0x00CC` | `0x0000` | u16 | OBSERVED |
-| `0x00CD` | `0x07D0` = 2000 (20.00 degC or 20:00) | u16 | OBSERVED / OPEN |
+| `0x00CD` | **Requested NIGHT temperature** | u16, 0.01 degC (`0x07D0` = 20.00, `0x0708` = 18.00, `0x0802` = 20.50) | **VERIFIED** (follows the night-setpoint changes, `0x00CB` does not) |
 | `0x00CE` | `0x0000` | u16 | OBSERVED |
-| `0x00CF` | `0x0100` | u16 or 2 × u8 | OBSERVED / OPEN |
+| `0x00CF` | **Operating mode**: `0x0000` = **Scheduled**, `0x0100` = **Requested day**, `0x0200` = **Requested night**, `0x0300` = **Off** ("defrost only") | `[mode u8][00]` | **VERIFIED** by the mode sweep (one capture per mode) |
 | `0x00D0` | `0x0000` | u16 | OBSERVED |
-| `0x00D1` | `0x0802` = 20.50 degC (same value as `0x00CB`) | u16, 0.01 degC | value **VERIFIED**, role OPEN |
+| `0x00D1` | `0x0802` = 20.50 degC — **constant in every capture**, even when day/night were 18.00, heating off, or the day setpoint changed to 21.50 from the AHD20 | u16, 0.01 degC | OBSERVED / OPEN — candidate: the **requested PARTY temperature** (manual lists one; the party was set to 20.5) |
 | `0x00D2` | `0x0000` | u16 | OBSERVED |
-| `0x00D3` | `0x06A4` = 1700 | u16 | OBSERVED / OPEN |
+| `0x00D3` | **ECO requested temperature** = 17.00 | u16, 0.01 degC (`0x06A4`) | **VERIFIED** (during ECO the "requested in force" of slot `0x0D` became 17.00) |
 | `0x00D4` | `0x0000` | u16 | OBSERVED |
-| `0x00D5` | `0x5C5C` | u16 or 2 × u8 (`5C`,`5C`) | OBSERVED / OPEN |
+| `0x00D5` | **End time of the active user function** (party/eco): `0x5C5C` = none → **`0x1515`** for "5:15" (kept while the eco used the same end time) | 2 × u8 | OBSERVED / OPEN (encoding of 5:15 -> `1515`) |
 | `0x00D6`, `0x00D7` | `0x0000` | u16 | OBSERVED |
-| `0x00D8` | `0x04B0` = 1200 | u16 | OBSERVED / OPEN |
-| `0x00D9`–`0x00DB` | `0x0000` | u16 | OBSERVED |
+| `0x00D8` | **HOLIDAY requested temperature** = 12.00 | u16, 0.01 degC (`0x04B0`) | INFERRED (the holiday was set to 12) |
+| `0x00D9` | `0x0000` | u16 | OBSERVED |
+| `0x00DA` | **HOLIDAY end date**: `0x0000` → **`0x0385`** (= 901 -> 9/01) | `[day][month]` as a decimal number | INFERRED (selected 09/01) |
+| `0x00DB` | `0x0000` | u16 | OBSERVED |
 | `0x00DC` | **`[flags u8][slot u8]`** — the slot selector for `0x00DD`/`0x00DE` (see the slot table below) | 2 × u8: flags = per-slot code (`04`/`03`/`0B`/`06`/`01`/`00`), slot = 1..15 | **VERIFIED** (identical in 3 captures) |
 | `0x00DD` | **Measured temperature** of the selected slot — the "Measured temperature" line of the AHD20 display (manual p. 11) | s16, **0.01 degC** (`0xEC78` = −50.00 = not connected) | **VERIFIED** (T1–T4 + TR match the display) |
 | `0x00DE` | **Requested or calculated temperature** of the selected slot — the "Requested or calculated temperature" line of the display (manual p. 11) | s16, **0.01 degC** | meaning **VERIFIED** (slot `0x0D` = room setpoint 20.50; slot `0x01` = 27.88 = the calculated stand-pipe temperature); which computed value for slots `0x02`/`0x03` OPEN |
-| `0x00DF` | `0x0601` (June, 17:59) · `0x0600` (22:28) — one bit flipped | u16 bitfield | OBSERVED / OPEN |
-| `0x00E0` | `0x2000` | u16 | OBSERVED / OPEN |
+| `0x00DF` | **Active user-function flags** (base `0x0600`): **bit 3 (`0x0008`) = PARTY**, **bit 5 (`0x0020`) = ECO**; `0x0601` seen in June (bit 0) | u16 bitfield | **VERIFIED** for bits 3 and 5 (party: `0600→0608`, eco: `0608→0600→0620`) |
+| `0x00E0` | `0x2000` → **`0x2001`** (**bit 0**) when HOLIDAY is selected | u16 bitfield | OBSERVED (holiday flag?) |
 | `0x00E1` | `0x0001` | u16 | OBSERVED / OPEN |
-| `0x00E2` | `0x0258` = 600 | u16 | OBSERVED / OPEN |
+| `0x00E2` | `0x0258` = 600 = **6.00 degC** — the frost / "heating off" requested temperature (equals slot `0x0D`'s `0xDE` while the heating was off) | u16, 0.01 degC | INFERRED (strong) |
 | `0x00E3` | `0x0000` | u16 | OBSERVED |
-| `0x00E4` | `0x0604` (June) · `0x0101` (Jan) | 2 × u8 | OBSERVED / OPEN |
+| `0x00E4` | `0x0604` (June) · `0x0101` → **`0x0102`** between 23:28 and 01:28 (same window as the first setpoint change), stable afterwards | 2 × u8 | OBSERVED / OPEN (settings revision?) |
 | `0x00E5` | `0x001A` (June) · `0x001B` (Jan) | u16 | OBSERVED / OPEN |
 
 ### Slot map (`0x00DC` low byte → what `0x00DD` / `0x00DE` hold)
@@ -227,12 +236,13 @@ every temperature is refreshed every **~18 s**.
 
 | Slot | Description of content | Value format | Certainty |
 | :---: | :--- | :--- | :--- |
-| `0x01` | **T1** — supply / stand-pipe (leaving water), after pump R1 | `0xDD` measured / `0xDE` requested-calculated, s16 0.01 degC (flags `0x04`) | **VERIFIED** (28.40 vs header T1 28.4; `0xDE` 27.88 = the calculated stand-pipe temperature) |
-| `0x02` | **T2** — outdoor | `0xDD` / `0xDE`, s16 0.01 degC (flags `0x03`) | **VERIFIED** (7.90 vs header T2 8); which calculated value in `0xDE` OPEN |
-| `0x03` | **T3** — heat source (boiler / heat pump) | `0xDD` / `0xDE`, s16 0.01 degC (flags `0x0B`) | **VERIFIED** (40.80 vs header T3 41); which calculated value in `0xDE` OPEN |
-| `0x04` | **T4** — return pipe (optional sensor) | `0xDD` / `0xDE`, s16 0.01 degC (flags `0x06`) | **VERIFIED** (26.50 vs header T4 26.6, `0xDE` = −50.00 no calculated value) |
-| `0x0D` | **TR** — room temperature (the AHD20 echoes the value it read from the RCD20, `0x00A1`) + the **room setpoint** in `0xDE` | `0xDD` / `0xDE`, s16 0.01 degC (flags `0x01`) | **VERIFIED** (equals `0x00A1`; `0xDE` = 20.50 = setpoint) |
-| `0x05`–`0x0C`, `0x0E`, `0x0F` | unused | `0xEC78` = −50.00 (flags `0x00`) | OBSERVED |
+| `0x01` | **T1** — supply / stand-pipe (leaving water), after pump R1 | `0xDD` measured / `0xDE` requested-calculated, s16 0.01 degC (flags `0x04`) | **VERIFIED** (`0xDE` = the calculated stand-pipe temperature; drops to its floor **4.00 degC** (`0x0190`) when the requested room temperature is below the room temperature) |
+| `0x02` | **T2** — outdoor | `0xDD` / `0xDE`, s16 0.01 degC (flags `0x03`) | **VERIFIED** (7.60…7.90 = header T2 7.6/8); which calculated value in `0xDE` (7.20…7.40) OPEN |
+| `0x03` | **T3** — heat source (boiler / heat pump) | `0xDD` / `0xDE`, s16 0.01 degC (flags `0x0B`) | **VERIFIED** (36.80…43.60 = header T3); `0xDE` also falls to the **4.00 degC** floor; which calculated value OPEN |
+| `0x04` | **T4** — return pipe (optional sensor) | `0xDD` / `0xDE`, s16 0.01 degC (flags `0x06`) | **VERIFIED** (24.90…27.40 = header T4), `0xDE` = −50.00 (no calculated value) |
+| `0x0D` | **TR** — room temperature (the AHD20 echoes the value it read from the RCD20, `0x00A1`) + in `0xDE` the **requested room temperature in force** | `0xDD` / `0xDE`, s16 0.01 degC (flags `0x01`) | **VERIFIED** — `0xDE`: day 20.50 / **ECO 17.00** (= `0x00D3`) / **off 6.00** (= `0x00E2`) / **party 20.50** (= the day setpoint) / 18.00 when both setpoints were 18 |
+| `0x05`–`0x0C`, `0x0E` | unused | `0xEC78` = −50.00 (flags `0x00`) | OBSERVED |
+| `0x0F` | always `0.00 / 0.00` (not `0xEC78`) | s16, 0.01 degC (flags `0x00`) | OBSERVED / OPEN |
 
 Per the AHD20 manual (p. 11, "Basic screens") the symbols mean: **T1..T4** = temperature measured
 by sensors T1..T4, **TR** = temperature measured by a room sensor or room unit, **TA** = outdoor
@@ -257,6 +267,40 @@ sensors wired - which is why slots `0x01`..`0x04` + `0x0D` are the populated one
 Manual p. 59: "sensor function depends on the hydraulic diagram and setup"; **T4 can also be an
 AUX external-actuation input** (parameter S1.9) - then slot `0x04` is not a temperature any more.
 
+### `0x00A0`..`0x00B3` settings block (20 registers, read when the slave announces it)
+
+Read 8 times in the 2027-01-02 `logs cmts/` captures (the slave announces
+`03 03 06 00 03 00 A0 00 14 3D` -> master asks `03 03 00 A0 00 14 46` -> 44-byte answer).
+It carries the **settings the room unit hands to the controller** - the same values as the
+display block, plus Tr and the clock, in a different order:
+
+| `0x00A0 +` | Content | Same value as | Certainty |
+| :---: | :--- | :--- | :--- |
+| `+0` | `0x007D` (125) | `0x00A0` | OBSERVED (constant) |
+| `+1` | **Tr** = room temperature (`07F8`/`0820`/`082A`/`0834`/`0870`) | `0x00A1` | **VERIFIED** |
+| `+2` | **requested DAY temperature** `0708` (18.00) / `0802` (20.50) | `0x00CB` | **VERIFIED** (follows the day setpoint) |
+| `+3` | `04B0` = 12.00, constant | `0x00D8` HOLIDAY temperature | INFERRED |
+| `+4` | **requested NIGHT temperature** `0708` / `0802` | `0x00CD` | **VERIFIED** |
+| `+5` | `0000` -> **`0385`** (9/01) once the HOLIDAY was set | `0x00DA` holiday end date | **VERIFIED** |
+| `+6` | `0802` = 20.50, constant | `0x00D1` | OBSERVED (same unknown value, party-temp candidate) |
+| `+7` | `0258` = 6.00 | `0x00E2` frost | INFERRED |
+| `+8` | `06A4` = 17.00 | `0x00D3` ECO temperature | **VERIFIED** |
+| `+9` | `5C5C` -> **`1515`** after the PARTY | `0x00D5` function end time | **VERIFIED** |
+| `+10` | `0000` | - | OBSERVED |
+| `+11` | `0102` / `0002` / **`0302`** | `0x00CF` mode in the **high byte**, `02` in the low byte (`0302` while off, `0002` = Scheduled, `0102` = Requested day) | **VERIFIED** |
+| `+12` | `1E00`, constant | - | OBSERVED / OPEN |
+| `+13..+15` | `0000` | - | OBSERVED |
+| `+16` | **clock image** `[hour u8][minute u8]`: `0114` = 01:20, `020A` = 02:10 - the same instant as `0x00CA`'s hour/minute in 7 of 8 samples (one sample reads one minute ahead of its neighbours) | `0x00CA` (day part missing) | INFERRED (strong) |
+| `+17` | `0102`, constant | `0x00E4` | OBSERVED |
+| `+18` | `001B`, constant | `0x00E5` | OBSERVED |
+| `+19` | `0000` | - | OBSERVED |
+
+When the AHD20 asks for it (8 reads): right after a **setpoint change** (`01:28:23`, `01:34:31`)
+and during **heating on/off switching from the RCD20** (`01:37:12`, `01:37:18`, `01:37:21`,
+`01:39:17`, `02:23:54`, `02:26:09`) - i.e. when the room unit has something to convey, not in
+every cycle. This block is how the **room unit drives the controller** (the AHD20 adopts the
+temperatures / mode / end time / clock it reads there).
+
 ### Verified captures (`doc/logs ahd20/logs cmts/`)
 
 Two captures with an installer header; **all four T values, Tr and the setpoint match**:
@@ -280,11 +324,43 @@ Note the `0x00DE` value sits **above** the measurement in the second capture (T1
 28.67 calculated) and **below** it in the first (28.40 / 27.88) - consistent with a control target
 the mixing valve regulates around.
 
-**3-way valve position: not found on the bus (so far).** Between the two captures the valve moved
-`1 -> 3.9` and the only register that changed is `0x00CA` (`960F` -> `970F`, i.e. **bit 8 only**);
-no value `3.9`, `39` or `4` appears anywhere in the 30-register block. So either the position is
-not transmitted, or it is encoded in `0x00CA` as a flag (not as a number). More captures while the
-valve moves are needed.
+**Pump state and 3-way valve position: NOT on the bus.** The `960F` -> `970F` change that
+coincided with the valve moving `1 -> 3.9` was in fact the **clock's hour nibble** (22 h -> 23 h,
+see `0x00CA`), and the *pump off* capture (`2027-01-02-01h31`) shows **no static register
+change** (only the temperatures and the clock keep moving). So neither the valve position nor
+the pump on/off is carried by `0x00C8`..`0x00E5` (the RCD20 likely does not display them);
+no register ever holds 3.9 / 39 / 4.
+
+### Manipulation captures (2027-01-02, `doc/logs ahd20/logs cmts/`)
+
+Seven captures with a one-line comment describing what was done; the effect in the block:
+
+| Capture | What was done (comment) | Effect in the block |
+| :--- | :--- | :--- |
+| `01h27` | *setpoint day and night 20.5 → 18* | `0x00CB` 20.50 → **18.00**, `0x00CD` 20.00 → **18.00**; slot `0x0D` `0xDE` → 18.00; `0x01`/`0x03` `0xDE` → **4.00** (floor) |
+| `01h31` | *pump off* | **no static register changed** (only the temperatures and the clock keep moving) -> pump state not on the bus |
+| `01h33` | *setpoint day and night 18 → 20.5* | `0x00CB` 18.00 → 20.50, `0x00CD` 18.00 → **20.50** |
+| `01h36` | *day 20.5 → 18 → 20.5, **night unchanged 20.5*** | `0x00CB` 18.00 → 20.50, **`0x00CD` stays 20.50** -> `0x00CB` = day, `0x00CD` = night |
+| `01h38` | *switch heating on/off from the RCD20, ends switched off* | `0x00CF`: `0100` → **`0300`** (01:37:12) → **`0000`** (01:37:19) → **`0300`** (01:37:22) |
+| `01h40` | *heating off → on from the RCD20* | `0x00CF` `0300` → **`0000`** (01:39:18); slot `0x0D` `0xDE` = **6.00** (= `0x00E2` frost) while heating is off |
+| `01h50` | *AHD20: Scheduled → requested day* | `0x00CF` `0000` → **`0100`** (01:48:14) |
+| `02h09` | *operating mode **requested day*** | `0x00CF` = `0100` |
+| `02h10` | *requested day → **Scheduled*** (AHD20) | `0x00CF` `0100` → **`0000`** |
+| `02h12` | *Scheduled → **requested night*** (AHD20) | `0x00CF` `0000` → **`0200`** |
+| `02h13` | *requested night → **off** (defrost only)* | `0x00CF` `0200` → **`0300`**; slot `0x0D` `0xDE` → **6.00** |
+| `02h15` | *off → requested day* | `0x00CF` `0300` → **`0100`** |
+| `02h16` | ***PARTY** on, end 5:15, temp 20.5* | `0x00DF` `0600` → **`0608`**; `0x00D5` `5C5C` → **`1515`**; slot `0x0D` `0xDE` = 20.50 |
+| `02h17` | ***ECO**, temp 17, end 5:15* | `0x00DF` `0608` → `0600` → **`0620`**; slot `0x0D` `0xDE` → **17.00** (= `0x00D3`) |
+| `02h19` | ***HOLIDAY**, temp 12, end 09/01* | `0x00DF` `0620` → `0600`; `0x00DA` `0000` → **`0385`** (9/01); `0x00E0` `2000` → **`2001`** |
+| `02h21` | *day setpoint 20.5 → 21.5 **from the AHD20*** | `0x00CB` `0802` → **`0866`** (21.50); `0x00D1` stays 20.50 |
+| `02h24` | *switch OFF from the RCD20 (AHD20 in requested day)* | `0x00CF` `0100` → **`0300`** |
+| `02h27` | *switch ON from the RCD20* | `0x00CF` `0300` → **`0000`** (Scheduled) |
+
+**`0x00CF` = operating mode** (mode sweep, VERIFIED): `0000` Scheduled · `0100` Requested day ·
+`0200` Requested night · `0300` Off. Note: switching the heating ON from the **RCD20** always
+lands in **Scheduled** — the room unit has no operating-mode selection (its 1 s ON/OFF press only
+cycles heating / cooling / off / DHW; its `P1.10…P1.13` only pick what the display shows), so
+*Requested day/night* can only be chosen on the **AHD20**.
 
 - Temperatures are **16-bit signed values in 0.01 degC units** (`0xEC78` = -5000 = **-50.00 degC**
   = "not connected").
@@ -294,8 +370,9 @@ valve moves are needed.
   different items and the AHD20 hydraulic scheme decides which of T1..T4 exist, so **the content
   of the block may change** between installations/configurations: an unknown slot or an unknown
   static register must be logged, never assumed.
-- The AHD20 echoes back what it read: `0x00A1` (Tr) reappears as slot `0x0D`'s value and the
-  setpoint (`0x00CB`/`0x00D1`) as slot `0x0D`'s second value.
+- The AHD20 echoes back what it read: `0x00A1` (Tr) reappears as slot `0x0D`'s value, and slot
+  `0x0D`'s `0xDE` is the **requested room temperature currently in force** (it followed `0x00CB`
+  day / `0x00CD` night, and dropped to 6.00 = `0x00E2` while the heating was off).
 - Each block is read/written **in one Modbus transaction** (no per-register access).
 
 ## 7. Frame length / bus behaviour notes
@@ -307,43 +384,63 @@ valve moves are needed.
   an idle gap on the line (**>= 20 ms** observed).
 - **The AHD20 (master) drives the whole dialog**; the RCD20 (slave) only answers - there is no
   unsolicited traffic.
-- Slave address `0x03` in every answered frame. A few frames addressed to other slaves appear
+- Slave address `0x03` in every answered frame. Frames addressed to **three other slaves** appear
   just before a normal pointer poll - `0A 03 00 01 00 03 EF`, `14 03 00 01 00 03 E5` and
   `80 03 10 00 00 03 6A` (3-4 of 251 frames in June, 3 of 108 in 2027-01 - **all with a valid
   LRC**, so they are real bus frames, not a capture artefact); none was ever answered (see §8).
-- No retries, no NACK, no exception answer (`func | 0x80`) was ever seen.
+  In the 21 `logs cmts/` captures (2027-01-02, ~2.5 h of bus) they recur periodically -
+  27 / 28 / 28 times - with a median period of **~62 s (`0x0A`)**, **~32 s (`0x14`)** and
+  **~30 s (`0x80`)** (min 29 s, max 95 s): the master **is polling those addresses all the time**.
+  `0x0A` and `0x14` get the *same* pointer query as `0x03` (read 3 regs at `0x0001`), `0x80` gets
+  a read of 3 regs at `0x1000` (a different register layout).
+- No retries, no NACK, no exception answer (`func | 0x80`) was ever seen. In particular an
+  **unanswered probe is not retried immediately**: right after a `0x0A`/`0x14`/`0x80` frame the
+  master goes on with the next `0x03` pointer poll (observed in the same second) and tries that
+  address again at its regular cadence (30-62 s, §7 above).
 
 ## 8. Open points / to confirm
 
 1. ~~Bit rate and character format~~ - **resolved**: **9600 baud, 8N1** (§1); the receiver
    needs ~10 ms of inter-frame silence to split the frames.
-2. **State registers**: the pump on/off, the **3-way valve position 0..8** and the "global
-   state" the RCD20 displays must be in the static registers - candidates `0x00CA`
-   (`7222`/`922D`/`960F`/`970F`), `0x00DF` (`0601` -> `0600`), `0x00C8` (222), `0x00C9` (101).
-   **The valve position is not found yet**: moving it `1 -> 3.9` changed only `0x00CA` bit 8 and
-   no register holds 3.9/39/4 - either it is not transmitted or `0x00CA` carries a flag. Need a
-   capture while the valve is **moving** / at 0 / at 8 and one with the **pump off**.
-3. **Configuration constants** `0x00CD` 2000, `0x00D3` 1700, `0x00D8` 1200, `0x00E2` 600,
-   `0x00E4`/`0x00E5`, `0x00CF` 0x0100, `0x00D5` 0x5C5C, `0x00E0` 0x2000, `0x00E1` 1 - probably
-   AHD20 settings (setpoints / time program / P-S-F parameters, per the manual). Need a capture
-   after a **setting change**.
-4. **`0x00DE` (requested or calculated temperature)**: meaning **VERIFIED** (manual p. 11), and it
-   is the room setpoint for slot `0x0D` and the calculated stand-pipe temperature for slot `0x01`.
-   Still OPEN: **which** computed value for slot `0x02` (outdoor: damped/filtered?) and slot
-   `0x03` (source: 32.88 vs 40.80 measured). Slot `0x04` = `0xEC78` (none). Need a capture where
-   T2/T3 move a lot.
-5. **`0x00CB` vs `0x00D1`**: both hold the setpoint (20.50 degC) - which is the active setpoint
-   (comfort/reduced/time program?) is unknown. Need a capture after a **setpoint change**.
+2. **State / mode / functions - resolved**: `0x00CA` = clock, `0x00CB` = requested day,
+   `0x00CD` = requested night, `0x00CF` = operating mode (0000 Scheduled / 0100 Requested day /
+   0200 Requested night / 0300 Off), `0x00DF` bits 3/5 = PARTY/ECO, `0x00D3` = ECO temperature,
+   `0x00D8` = HOLIDAY temperature (inferred), `0x00DA` = HOLIDAY end date, `0x00D5` = function
+   end time, `0x00E2` = frost 6.00. **The pump on/off and the 3-way valve position are NOT in the
+   block** (pump-off capture shows no change; the earlier "valve" correlation was the clock's hour
+   nibble) - probably not transmitted at all.
+   Still OPEN here: the **encoding of `0x00D5`** (`0x1515` for "5:15"), the **HOLIDAY flag**
+   (`0x00E0` bit 0 only seen once) and the holiday temp applied to slot `0x0D` (log ended too
+   early), FIREPLACE / DHW function bits, and **`0x00D1`** (20.50 in every capture -> candidate:
+   the *requested PARTY temperature*; a party with 22.0 would confirm).
+3. **Still unknown static registers**: `0x00C8` (222), `0x00C9` (101), `0x00E1` (1), `0x00E4`
+   (0x0101 -> 0x0102), `0x00E5` (0x001B), the `0x00DF` / `0x00E0` base bits (`0x0600` / `0x2000`),
+   the `0x00DC` slot flags, and the `0x00D5` default `0x5C5C`.
+4. **`0x00DE` (requested or calculated temperature)**: meaning **VERIFIED** (manual p. 11) - the
+   requested room temperature in force for slot `0x0D` (day 20.50 / ECO 17.00 / off 6.00 / party
+   20.50), the calculated stand-pipe for slot `0x01`/`0x03` (floor 4.00 degC). Still OPEN:
+   **which** computed value for slot `0x02` (outdoor 7.20…7.40 vs 7.60…7.90) and slot `0x03`.
+   Need a capture where T2/T3 move a lot.
+5. ~~`0x00CB` vs `0x00D1`~~ - **resolved**: `0x00CB` = requested **day** (follows the RCD20 *and*
+   the AHD20 changes), `0x00CD` = requested **night**; `0x00D1` is not a setpoint copy (see 2/3).
 6. **`0x00DC` high byte** = per-slot code (`04` T1, `03` T2, `0B` T3, `06` T4, `01` TR, `00`
-   unused) - a "display item" id for the RCD20? Confirmed constant across 3 captures, meaning OPEN.
+   unused) - a "display item" id for the RCD20? Constant across all captures, meaning OPEN.
+   Slot `0x0F` always carries `0.00 / 0.00` (not `0xEC78`) - OPEN.
 7. **`0x00A0`** = constant 125 (`0x007D`) - status bitfield? firmware version?
-8. **Frames to other addresses** (`0x0A`, `0x14`, `0x80`, 3-4 per 251, **valid LRC in both
-   captures**) - the manual's BUS (several AHD/WDC/WXD/KXD controllers) would be a candidate,
-   but scheme 360 has no BUS device in this installation, so they stay unexplained; never
-   answered (`80 03 10 00 00 03` does not even match the `0x0001 / x3` pointer pattern).
-9. **Pointer cadence**: always `read 0x00A0 x2` / `write 0x00C8 x30` in the captures - how does
-   the slave react to a master that skips the pointer question, or writes a block it did not
-   announce?
+8. **Frames to other addresses** (`0x0A`, `0x14`, `0x80`): **not artefacts** - valid LRC and a
+   steady cadence (~62 s / ~32 s / ~30 s, 27-28 times each in the 2027-01-02 captures, §7). The
+   master polls them continuously and never gets an answer. `0x0A`/`0x14` get the *same* pointer
+   query as the room unit (`read 3 regs @ 0x0001`) -> they are devices of the same family (i.e.
+   that would answer a pointer answer too); `0x80` gets `read 3 regs @ 0x1000`.
+   The AHD20 manual's *Devices* menu lists the **COM devices**: room unit, **GWD** (GWD3E-050 WiFi
+   module) and a **wireless outdoor temperature sensor** -> very likely the 3 addresses above
+   (scheme 360 has no BUS controller, so the "BUS devices" reading is ruled out). **OPEN**: which
+   address is which device, and what each would answer. Unknown whether the master keeps a
+   device that suddenly answers (never observed).
+9. **Pointer cadence**: the slave announces one of **three** operations in the captures -
+   `read 0x00A0 x2` (usual), `read 0x00A0 x20` (§6 settings block, 8 times) and
+   `write 0x00C8 x30` - so the announced count is a free choice of the slave. OPEN: how the
+   master reacts to a slave that announces something else, or to a block it did not announce.
 10. **Timing tolerances**: the slave answered every request within 20-40 ms; the real minimum
     inter-frame gap and the answer timeout are unknown.
 11. Other functions (`0x06` single write, `0x04` input registers, error answers) have never been

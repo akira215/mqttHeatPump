@@ -36,15 +36,15 @@ CONFIG_TARGET_THREAD_TLV="0e080000......."
 
 Configuration is available in `menuconfig` in the `Project setting` section:
 
-In `sdkconfig.default`, change the dns server with correct gatewayh (useful for ntp server) 
+In `sdkconfig.default`, change the dns server with correct gatewayh
 
 ```
 CONFIG_OPENTHREAD_DNS_SERVER_ADDR="192.168.50.1"
 ```
 
-`CONFIG_NTP_SERVER_NAME` should be correctly set `ntp-server` for example
-
-`CONFIG_TIMEZONE` should be correctly set `CET-1CEST,M3.5.0,M10.5.0/3` for Paris
+`CONFIG_TIMEZONE` should be correctly set `CET-1CEST,M3.5.0,M10.5.0/3` for Paris.
+There is no NTP: the device clock is synchronized on the Daikin heat pump clock, so the
+timezone is what converts it (local time) to/from UTC.
 
 
 

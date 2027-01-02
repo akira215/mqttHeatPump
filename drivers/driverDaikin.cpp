@@ -17,6 +17,8 @@
 #include <time.h>
 #include <sys/time.h>
 
+#include <esp_timer.h>
+
 #include "driverDaikin.h"
 #include "p1p2protocol.h"
 
@@ -344,12 +346,56 @@ void DriverDaikin::detectAvailableAddress(const std::vector<uint8_t>& buffer)
              CONFIG_ADDRESS_PROBE_CYCLES);
 }
 
+// The master's clock, taken from the `0x31` request addressed to us (payload 6..11 =
+// YY MM DD HH MM SS, local time, year = 2000 + byte): it is the time source of the
+// device. Valid as soon as the year is > 2000 - at start up the master sends 00 (no
+// date yet) and the device clock stays at 1970 (invalid). Nothing is logged here:
+// Main logs each synchronisation.
+void DriverDaikin::onMasterClock(const std::vector<uint8_t>& buffer)
+{
+    const uint8_t year   = buffer[DateTimePacket::YEAR];
+    const uint8_t month  = buffer[DateTimePacket::MONTH];
+    const uint8_t day    = buffer[DateTimePacket::DAY];
+    const uint8_t hour   = buffer[DateTimePacket::HOUR];
+    const uint8_t minute = buffer[DateTimePacket::MINUTE];
+    const uint8_t second = buffer[DateTimePacket::SECOND];
+
+    if (year == 0) { // 2000: no date yet -> invalid
+        _clock.store(0);
+        return;
+    }
+    _clock.store((static_cast<uint32_t>(year)   << 26) |
+                 (static_cast<uint32_t>(month)  << 22) |
+                 (static_cast<uint32_t>(day)    << 17) |
+                 (static_cast<uint32_t>(hour)   << 12) |
+                 (static_cast<uint32_t>(minute) << 6)  |
+                  static_cast<uint32_t>(second));
+    _clockStampUs.store(static_cast<uint32_t>(esp_timer_get_time()));
+}
+
+bool DriverDaikin::getMasterClock(DateTimePacket::Clock& out, uint32_t& ageMs) const
+{
+    const uint32_t packed = _clock.load();
+    if (packed == 0) {
+        return false; // no valid clock received yet
+    }
+    out.year   = static_cast<uint16_t>(2000 + (packed >> 26));
+    out.month  = static_cast<uint8_t>((packed >> 22) & 0x0F);
+    out.day    = static_cast<uint8_t>((packed >> 17) & 0x1F);
+    out.hour   = static_cast<uint8_t>((packed >> 12) & 0x1F);
+    out.minute = static_cast<uint8_t>((packed >> 6) & 0x3F);
+    out.second = static_cast<uint8_t>(packed & 0x3F);
+    ageMs = static_cast<uint32_t>(static_cast<uint32_t>(esp_timer_get_time()) -
+                                  _clockStampUs.load()) / 1000u;
+    return true;
+}
+
 // `00 FF 3x` broadcast request: the master addresses "any auxiliary controller".
 // This is the enrollment dialog - answering `00 FF 30` makes the master continue
 // with `00 FF 31` (identity + date), then the rest of its work-list (`32`, `35`,
 // `36`, ...). Payloads mirror the real controllers (F0 / F1):
 //   0x30: `01 <identity> 00x12`  -> ours: 40 FF 30 01 02 00..00 58
-//   0x31: `00 00 00 01 00 00` + the request date/tick (F1's identity bytes)
+//   0x31: `00 00 00 01 00 00` + the master's clock (request payload 6..11, DateTimePacket)
 //   0x32: 16 x 0x00 (like F1)
 //   0x35/36/38/39/3A/3B/3C: all 0xFF, same length as the request (F0 answers
 //          "no data" that way); 0x3E echoes its sub-index byte, rest 0xFF
@@ -376,7 +422,7 @@ void DriverDaikin::onBroadcastRequest(const std::vector<uint8_t>& buffer)
 // Build the answer payload of an auxiliary controller request (`00 FF 3x`),
 // mirroring the real controllers on this bus:
 //   0x30: `01 <identity> 00x12` (identity = AuxController::IDENTITY 0x02 -> ...58)
-//   0x31: `00 00 00 01 00 00` + the request date/tick echoed (F1's identity)
+//   0x31: `00 00 00 01 00 00` + the master's clock echoed (F1's identity)
 //   0x32: 16 x 0x00 (like F1)
 //   0x35/36/38/39/3A/3B/3C: all 0xFF, same length as the request (F0 "no data")
 //   0x3E: sub-index echoed, rest 0xFF (F0)
@@ -445,11 +491,15 @@ bool DriverDaikin::buildAuxAnswer(uint8_t packetType, const std::vector<uint8_t>
             return true;
         }
 
-        case PacketType::UNKNOWN_31: { // 0x31: identity + date/tick echoed from the request
+        case PacketType::AUX_CONTROLLER_ID_DATE_TIME: { // 0x31: identity + the master's clock echoed
             if (payloadLen < 12) {
                 ESP_LOGW(TAG, "0x31 payload too short (%u)", static_cast<unsigned>(payloadLen));
                 return false;
             }
+            // The master fills the 6 bytes addressed to us with its own clock:
+            // payload 6..11 (abs 9..14) = YY MM DD HH MM SS, plain binary, year = 2000 + byte
+            // (doc/daikinProtocol.md 5.2). Kept for the device time sync, echoed below.
+            onMasterClock(buffer);
             payload = { 0x00, 0x00, 0x00, 0x01, 0x00, 0x00 }; // identity bytes as F1
             payload.insert(payload.end(),
                            buffer.begin() + payloadStart + 6,

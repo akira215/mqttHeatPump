@@ -45,6 +45,13 @@ class DriverDaikin final
     // --- DHW (ECS) ON/OFF write path: same `0x35` channel, WriteParam::DHW_MODE (as F0) ---
     std::atomic<int32_t> _dhwModeRequest{-1};          // 1 = heat, 0 = off, -1 = none
 
+    // --- Daikin master clock: the `0x31` request payload 6..11 (YY MM DD HH MM SS,
+    //     local time, year = 2000 + byte). Packed in one word (rv32: native, lock-free):
+    //     year-2000 (6 bits) | month (4) | day (5) | hour (5) | minute (6) | second (6).
+    //     0 = no valid clock received yet (a year byte of 00 -> year 2000 is not valid).
+    std::atomic<uint32_t> _clock{0};
+    std::atomic<uint32_t> _clockStampUs{0};            // esp_timer low 32 bits of the sample
+
 public:
     DriverDaikin(DeviceDatas* datas, DriverHomebus* hbs);
     ~DriverDaikin();
@@ -52,6 +59,13 @@ public:
     void defaultState();
 
     void onDataReceived(const std::vector<uint8_t>& buffer);
+
+    /// @brief Last Daikin master clock received on the `0x31` request (valid once the
+    /// year is > 2000: at start up the master sends 00 = no date yet).
+    /// @param out the decoded date/time, local time (as shown by the heat pump)
+    /// @param ageMs how old the sample is (for the sub-second part of a sync)
+    /// @return false while no valid clock has been received
+    bool getMasterClock(DateTimePacket::Clock& out, uint32_t& ageMs) const;
 
     // Setters
     void setSetpointTemperature(float temp);
@@ -68,6 +82,7 @@ private:
     void onSoftTargetFlowPacketReceived(const std::vector<uint8_t>& buffer, bool isResponse);
     void onTimeAndStatusPacketReceived(const std::vector<uint8_t>& buffer, bool isResponse);
     void detectAvailableAddress(const std::vector<uint8_t>& buffer);
+    void onMasterClock(const std::vector<uint8_t>& buffer);
     void onBroadcastRequest(const std::vector<uint8_t>& buffer);
     bool buildAuxAnswer(uint8_t packetType, const std::vector<uint8_t>& buffer,
                         std::vector<uint8_t>& payload);
