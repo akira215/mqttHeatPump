@@ -108,6 +108,9 @@ void DriverDaikin::printPacket(const std::vector<uint8_t>& data)
 
 void DriverDaikin::defaultState()
 {
+    if (_pDatas == nullptr)
+        return;
+
     _pDatas->setByKey(DataKey::heatingOn,               "off");
     _pDatas->setByKey(DataKey::setpointTemperature,     0.0f);
     _pDatas->setByKey(DataKey::roomTemperature,         0.0f);

@@ -124,7 +124,7 @@ void Main::setup(void)
 
     #ifdef CONFIG_ENABLE_AHD20
         // Setup AHD communication 
-        _ahd = new DriverAhd();
+        _ahd = new DriverAhd(&_deviceDatas);
     #endif
 
 }
@@ -194,15 +194,21 @@ void Main::onMqttConnection(bool connected, int res)
         if (firstConnection) {
             // Seed the initial state before Homebus RX starts, so the broker and
             // Home Assistant get a state to work with at wake up
+        #ifdef CONFIG_ENABLE_DAIKIN
             _daikin->defaultState();
+        #endif
+
+        #ifdef CONFIG_ENABLE_AHD20
+            _ahd->defaultState();
+        #endif
             // Some values can be missed at start up (Homebus RX vs. MQTT timing):
             // force one full report later, otherwise they stay wrong/empty until
             // the max reporting interval expires
-            #if CONFIG_STARTUP_FORCE_REPORT_DELAY > 0
+        #if CONFIG_STARTUP_FORCE_REPORT_DELAY > 0
             new ScheduledTask(&Main::onStartupForceReport, this,
                               static_cast<uint64_t>(CONFIG_STARTUP_FORCE_REPORT_DELAY) * 1000ULL,
                               std::string("startupForceReport"));
-            #endif
+         #endif
             firstConnection = false;
         } else {
             // Reconnect: republish the current values (no default reset)

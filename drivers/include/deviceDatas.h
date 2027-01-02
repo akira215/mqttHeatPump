@@ -45,6 +45,11 @@ enum class DataKey : size_t {
     dhwSetpointTemperature,
     errorCode,
     dhwTargetTemperature,
+    upstairLeavingTemperature,
+    upstairOutdoorTemperature,
+    upstairSourceTemperature,
+    upstairReturnTemperature,
+    upstairRoomTemperature,
     Count // Automatically tracks total number of keys
 };
 
@@ -104,6 +109,11 @@ public:
     Data<float>         dhwSetpointTemperature   {"dhw_setpoint/state", 0, 0, 1, 3600, 0.05f};   // Empty, minDelta = 0.5f
     Data<int>           errorCode           {"error/code"};   // error code is 3 bytes
     Data<float>         dhwTargetTemperature {"dhw_target/state", 0, 0, 1, 3600, 0.05f}; // 0x13 p0-1: DHW target applied by the pump
+    Data<float>         upstairLeavingTemperature {"upstair/leavingwater/temperature", 0, 0, 1, 3600, 0.05f}; // AHD20 slot 0x01 (T1)
+    Data<float>         upstairOutdoorTemperature {"upstair/outdoor/temperature", 0, 0, 1, 3600, 0.05f};      // AHD20 slot 0x02 (T2)
+    Data<float>         upstairSourceTemperature  {"upstair/source/temperature", 0, 0, 1, 3600, 0.05f};       // AHD20 slot 0x03 (T3)
+    Data<float>         upstairReturnTemperature  {"upstair/returnwater/temperature", 0, 0, 1, 3600, 0.05f};  // AHD20 slot 0x04 (T4)
+    Data<float>         upstairRoomTemperature    {"upstair/room/temperature", 0, 0, 1, 3600, 0.05f};         // AHD20 slot 0x0D (TR)
 
     
     // O(1) Direct-indexed array (order must match DataKey enum)
@@ -127,7 +137,12 @@ public:
         &dhwCurrentTemperature,
         &dhwSetpointTemperature,
         &errorCode,
-        &dhwTargetTemperature
+        &dhwTargetTemperature,
+        &upstairLeavingTemperature,
+        &upstairOutdoorTemperature,
+        &upstairSourceTemperature,
+        &upstairReturnTemperature,
+        &upstairRoomTemperature
     }};
 
 private:

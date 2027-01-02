@@ -73,6 +73,9 @@ namespace DisplayBlock
   constexpr size_t REQUESTED = 0x00DE - ModbusRegister::DISPLAY; // s16, 0.01 degC
   constexpr size_t FLAGS     = 0x00DF - ModbusRegister::DISPLAY; // bit 3 PARTY, bit 5 ECO
 
+  // Temperature sentinel: -5000 = -50.00 degC = "sensor not connected" (0xEC78)
+  constexpr int16_t NOT_CONNECTED = -5000;
+
   // Operating mode = high byte of the MODE register
   constexpr uint8_t MODE_SCHEDULED       = 0x00;
   constexpr uint8_t MODE_REQUESTED_DAY   = 0x01;

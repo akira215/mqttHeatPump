@@ -28,7 +28,7 @@
 static const char *TAG = "DriverAhd";
 QueueHandle_t DriverAhd::uart_event_queue = nullptr;
 
-DriverAhd::DriverAhd()
+DriverAhd::DriverAhd(DeviceDatas* datas) : _pDatas(datas)
 {
     _bytes.reserve(UART1_BUFFER_SIZE/2);
 
@@ -88,6 +88,21 @@ void DriverAhd::stop()
     }
 
     ESP_LOGI(TAG, "Rx stopped");
+}
+
+// Seed the AHD20 values before any frame arrives, so the broker and Home Assistant
+// get an initial state at wake up (same idea as DriverDaikin::defaultState())
+void DriverAhd::defaultState()
+{
+    if (_pDatas == nullptr) {
+        return;
+    }
+
+    _pDatas->setByKey(DataKey::upstairLeavingTemperature, 0.0f);
+    _pDatas->setByKey(DataKey::upstairOutdoorTemperature, 0.0f);
+    _pDatas->setByKey(DataKey::upstairSourceTemperature,  0.0f);
+    _pDatas->setByKey(DataKey::upstairReturnTemperature,  0.0f);
+    _pDatas->setByKey(DataKey::upstairRoomTemperature,    0.0f);
 }
 
 void DriverAhd::sentBytes(const std::vector<uint8_t>& bytes) 
@@ -512,25 +527,40 @@ void DriverAhd::onMasterWrite(const std::vector<uint8_t>& frame)
     const uint8_t  slot     = static_cast<uint8_t>(selector & 0xFF);
 
     switch (slot) {
-        case DisplayBlock::SLOT_T1: 
-            ESP_LOGI(TAG, "Master write 0x00DC=0x%04X: slot 0x%02X = T1", selector, slot); 
+        case DisplayBlock::SLOT_T1:
+            publishSlotTemperature(frame, DataKey::upstairLeavingTemperature, "T1", selector, slot);
             break;
-        case DisplayBlock::SLOT_T2: 
-            ESP_LOGI(TAG, "Master write 0x00DC=0x%04X: slot 0x%02X = T2", selector, slot); 
+        case DisplayBlock::SLOT_T2:
+            publishSlotTemperature(frame, DataKey::upstairOutdoorTemperature, "T2", selector, slot);
             break;
-        case DisplayBlock::SLOT_T3: 
-            ESP_LOGI(TAG, "Master write 0x00DC=0x%04X: slot 0x%02X = T3", selector, slot); 
+        case DisplayBlock::SLOT_T3:
+            publishSlotTemperature(frame, DataKey::upstairSourceTemperature, "T3", selector, slot);
             break;
-        case DisplayBlock::SLOT_T4: 
-            ESP_LOGI(TAG, "Master write 0x00DC=0x%04X: slot 0x%02X = T4", selector, slot); 
+        case DisplayBlock::SLOT_T4:
+            publishSlotTemperature(frame, DataKey::upstairReturnTemperature, "T4", selector, slot);
             break;
-        case DisplayBlock::SLOT_TR: 
-            ESP_LOGI(TAG, "Master write 0x00DC=0x%04X: slot 0x%02X = TR", selector, slot); 
+        case DisplayBlock::SLOT_TR:
+            publishSlotTemperature(frame, DataKey::upstairRoomTemperature, "TR", selector, slot);
             break;
-        default:                    
-            ESP_LOGI(TAG, "Master write 0x00DC=0x%04X: slot 0x%02X (unused)", selector, slot); 
+        default:
+            ESP_LOGI(TAG, "Master write 0x00DC=0x%04X: slot 0x%02X (unused)", selector, slot);
             break;
     }
+}
+
+// Decode the measured temperature (0x00DD) of the slot the master is refreshing and push it
+// into the data model. The -50.00 "not connected" sentinel is never published.
+void DriverAhd::publishSlotTemperature(const std::vector<uint8_t>& frame, DataKey key,
+                                       const char* name, uint16_t selector, uint8_t slot)
+{
+    const int16_t measured = static_cast<int16_t>(uint16from2Bytes(frame, 7 + (2 * DisplayBlock::MEASURED)));
+
+    if ((measured != DisplayBlock::NOT_CONNECTED) && (_pDatas != nullptr)) {
+        _pDatas->setByKey(key, static_cast<float>(measured) / 100.0f);
+    }
+
+    ESP_LOGI(TAG, "Master write 0x00DC=0x%04X: slot 0x%02X = %s %d (0.01 degC)",
+             selector, slot, name, measured);
 }
 
 #endif // CONFIG_AHD20_EMULATE

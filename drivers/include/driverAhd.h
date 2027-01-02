@@ -19,6 +19,7 @@
 #include "freertos/queue.h"
 
 #include "ahd20protocol.h"
+#include "deviceDatas.h"
 
 #define UART1_NUM           UART_NUM_1
 
@@ -70,14 +71,18 @@ class DriverAhd final
     // --- the 0x00C8 block the master writes to us ---
     std::array<uint16_t, DisplayBlock::SIZE> _display {};
 
+    DeviceDatas*    _pDatas = nullptr;      // application data model (shared, mutex protected)
+
 public:
-    DriverAhd();
+    DriverAhd(DeviceDatas* datas);
     ~DriverAhd();
 
     static void uartRxTask(void *pvParameters);
 
     void start();
     void stop();
+
+    void defaultState();
 
     void sentBytes(const std::vector<uint8_t>& bytes);
 
@@ -91,6 +96,8 @@ private:
     void checkProbeDeadline();
     void onFrameForMe(const std::vector<uint8_t>& frame);
     void onMasterWrite(const std::vector<uint8_t>& frame);
+    void publishSlotTemperature(const std::vector<uint8_t>& frame, DataKey key, const char* name,
+                                uint16_t selector, uint8_t slot);
     void sendFrame(const std::vector<uint8_t>& frame);
     bool isOwnEcho(const std::vector<uint8_t>& frame) const;
     static bool isPointerQuery(const std::vector<uint8_t>& frame, uint8_t address);
