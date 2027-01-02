@@ -25,9 +25,9 @@
 
 
 // SELTRON AHD20 bus driver. On this bus the AHD20 is the Modbus master and the RCD20
-// room unit is the slave 0x03: this driver listens to that dialog. When
-// CONFIG_AHD20_EMULATE is set it also claims one of the addresses the master polls
-// without an answer and lets the master write its 0x00C8 dataset to us.
+// room unit is the slave 0x03: this driver listens to that dialog AND emulates an extra
+// slave: it claims the first free address of the master's poll list (0x0A, then 0x14,
+// then 0x80) and lets the master write its 0x00C8 dataset to us.
 // Protocol reference: doc/ahd20Protocol.md
 class DriverAhd final
 {
@@ -55,11 +55,14 @@ class DriverAhd final
 
     // --- address claim ---
     enum class Claim : uint8_t {
-        Observing,  // counting the probes that no device answers
+        Observing,  // looking for a free candidate address (0x0A, then 0x14, then 0x80)
         Claimed     // the address is ours: we answer the master's pointer query
     };
     Claim        _claim         = Claim::Observing;
-    bool         _addrInUse     = false;     // a device answered - never claim that address
+    uint8_t      _candIdx       = 0;         // candidate being tried: 0 = 0x0A, 1 = 0x14, 2 = 0x80
+    uint8_t      _probeCand     = 0;         // candidate the open answer window belongs to
+    uint8_t      _myAddress     = 0;         // our address, valid once _claim == Claimed
+    bool         _allBusy       = false;     // the 3 candidates are answered by other devices
     uint8_t      _probesSeen    = 0;         // probes counted as unanswered
     int64_t      _probeDeadline = 0;         // esp_timer time when the last probe is confirmed unanswered
     int64_t      _lastProbeTime = 0;         // esp_timer time of the previous probe (cadence log)
@@ -96,11 +99,12 @@ private:
     void checkProbeDeadline();
     void onFrameForMe(const std::vector<uint8_t>& frame);
     void onMasterWrite(const std::vector<uint8_t>& frame);
-    void publishSlotTemperature(const std::vector<uint8_t>& frame, DataKey key, const char* name,
-                                uint16_t selector, uint8_t slot);
+    void publishSlotValue(const std::vector<uint8_t>& frame, uint16_t reg, DataKey key, const char* name,
+                          uint16_t selector, uint8_t slot);
     void sendFrame(const std::vector<uint8_t>& frame);
     bool isOwnEcho(const std::vector<uint8_t>& frame) const;
     static bool isPointerQuery(const std::vector<uint8_t>& frame, uint8_t address);
+    static bool isProbe(const std::vector<uint8_t>& frame, uint8_t address);
 
     // Helper function to convert a single hex char to its 4-bit numeric value
     static uint8_t hex_to_val(char ch);

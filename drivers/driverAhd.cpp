@@ -54,12 +54,9 @@ DriverAhd::DriverAhd(DeviceDatas* datas) : _pDatas(datas)
 
     ESP_LOGI(TAG, "UART1 initialized at %d baud", UART1_BAUD_RATE);
 
-    #ifdef CONFIG_AHD20_EMULATE
-        ESP_LOGI(TAG, "Emulation on: address 0x%02X claimed after %d unanswered probe(s), answer delay %d ms",
-                 CONFIG_AHD20_EMULATE_ADDR, CONFIG_AHD20_EMULATE_PROBES, CONFIG_AHD20_EMULATE_DELAY_MS);
-    #else
-        ESP_LOGI(TAG, "Emulation off: passive listener only");
-    #endif
+    ESP_LOGI(TAG, "Emulation: claiming the first free address among 0x%02X / 0x%02X / 0x%02X after %d unanswered probe(s), answer delay %d ms",
+             ModbusAddress::CANDIDATE_A, ModbusAddress::CANDIDATE_B, ModbusAddress::CANDIDATE_C,
+             CONFIG_AHD20_EMULATE_PROBES, CONFIG_AHD20_EMULATE_DELAY_MS);
 
     //Reserve to avoid heap allocation
     //_registerMap.reserve(REGISTER_MAP_SIZE);
@@ -103,6 +100,7 @@ void DriverAhd::defaultState()
     _pDatas->setByKey(DataKey::upstairSourceTemperature,  0.0f);
     _pDatas->setByKey(DataKey::upstairReturnTemperature,  0.0f);
     _pDatas->setByKey(DataKey::upstairRoomTemperature,    0.0f);
+    _pDatas->setByKey(DataKey::upstairSetpointTemperature, 0.0f);
 }
 
 void DriverAhd::sentBytes(const std::vector<uint8_t>& bytes) 
@@ -278,10 +276,8 @@ void DriverAhd::uartRxTask(void *pvParameters)
                 instance->_incomplete++;
                 instance->_rxIndex = 0;
             }
-            #ifdef CONFIG_AHD20_EMULATE
-                // an unanswered probe is confirmed by the passage of time
-                instance->checkProbeDeadline();
-            #endif
+            // an unanswered probe is confirmed by the passage of time
+            instance->checkProbeDeadline();
         }
     } // While(1)
 
@@ -291,11 +287,9 @@ void DriverAhd::uartRxTask(void *pvParameters)
 
 void DriverAhd::processFrame(const std::vector<uint8_t>& frame)
 {
-    #ifdef CONFIG_AHD20_EMULATE
-        // An unanswered probe is confirmed by the passage of time: check it on every
-        // frame so the address claim is always up to date
-        checkProbeDeadline();
-    #endif
+    // An unanswered probe is confirmed by the passage of time: check it on every
+    // frame so the address claim is always up to date
+    checkProbeDeadline();
 
     // frame = every ASCII interpreted byte of the frame, LRC included
     if (frame.size() < 2) { // need at least the slave address + the LRC
@@ -310,13 +304,11 @@ void DriverAhd::processFrame(const std::vector<uint8_t>& frame)
         return;
     }
 
-    #ifdef CONFIG_AHD20_EMULATE
-        // Our own transmission echoes back into our RX (single half duplex wire):
-        // drop it silently - no log, no frame print, no further processing
-        if (isOwnEcho(frame)) {
-            return;
-        }
-    #endif
+    // Our own transmission echoes back into our RX (single half duplex wire):
+    // drop it silently - no log, no frame print, no further processing
+    if (isOwnEcho(frame)) {
+        return;
+    }
 
     _framesOk++;
 
@@ -324,9 +316,7 @@ void DriverAhd::processFrame(const std::vector<uint8_t>& frame)
         printVectorInline(frame, "RX ");
     #endif
 
-    #ifdef CONFIG_AHD20_EMULATE
-        emulate(frame);
-    #endif
+    emulate(frame);
 }
 
 bool DriverAhd::buildFrame(size_t size)
@@ -357,8 +347,6 @@ bool DriverAhd::buildFrame(size_t size)
 // Protocol reference: doc/ahd20Protocol.md (section 4 pointer, 5 dialog, 7 probes)
 // =============================================================================
 
-#ifdef CONFIG_AHD20_EMULATE
-
 // Static
 bool DriverAhd::isPointerQuery(const std::vector<uint8_t>& frame, uint8_t address)
 {
@@ -368,6 +356,21 @@ bool DriverAhd::isPointerQuery(const std::vector<uint8_t>& frame, uint8_t addres
            frame[1] == ModbusFunction::READ &&
            uint16from2Bytes(frame, 2) == ModbusRegister::POINTER &&
            uint16from2Bytes(frame, 4) == ModbusRegister::POINTER_COUNT;
+}
+
+// Static
+bool DriverAhd::isProbe(const std::vector<uint8_t>& frame, uint8_t address)
+{
+    // 0x80 is polled with the other layout: read 3 registers at 0x1000 (doc section 7)
+    if (address == ModbusAddress::CANDIDATE_C) {
+        return frame.size() == 7 &&
+               frame[0] == address &&
+               frame[1] == ModbusFunction::READ &&
+               uint16from2Bytes(frame, 2) == ModbusRegister::OTHER_BLOCK &&
+               uint16from2Bytes(frame, 4) == ModbusRegister::OTHER_BLOCK_COUNT;
+    }
+    // 0x0A / 0x14 get the same pointer query as the room unit
+    return isPointerQuery(frame, address);
 }
 
 bool DriverAhd::isOwnEcho(const std::vector<uint8_t>& frame) const
@@ -401,21 +404,31 @@ void DriverAhd::sendFrame(const std::vector<uint8_t>& frame)
 
 void DriverAhd::checkProbeDeadline()
 {
-    if (_addrInUse || _claim != Claim::Observing || _probeDeadline == 0) {
+    if (_claim != Claim::Observing || _probeDeadline == 0) {
         return;
     }
     if (esp_timer_get_time() < _probeDeadline) {
         return; // a device can still answer
     }
     _probeDeadline = 0;
+
+    if (_allBusy) {
+        // the candidate just probed stayed silent: it is free again, try it
+        _candIdx    = _probeCand;
+        _allBusy    = false;
+        _probesSeen = 0;
+        ESP_LOGI(TAG, "Address 0x%02X did not answer its probe - trying it again",
+                 ModbusAddress::CANDIDATES[_candIdx]);
+    }
+
     ++_probesSeen;
 
-    const uint8_t candidate = static_cast<uint8_t>(CONFIG_AHD20_EMULATE_ADDR);
+    const uint8_t candidate = ModbusAddress::CANDIDATES[_candIdx];
     if (_probesSeen >= CONFIG_AHD20_EMULATE_PROBES) {
-        _claim = Claim::Claimed;
-        ESP_LOGI(TAG, "No device answered %u probe(s) to 0x%02X: address claimed. "
-                      "The master is only told to write its 0x%04X dataset - no data is sent",
-                 static_cast<unsigned>(_probesSeen), candidate, ModbusRegister::DISPLAY);
+        _claim     = Claim::Claimed;
+        _myAddress = candidate;
+        ESP_LOGI(TAG, "No device answered %u probe(s) to 0x%02X: this address is ours.",
+                 static_cast<unsigned>(_probesSeen), candidate);
     } else {
         ESP_LOGI(TAG, "Probe to 0x%02X unanswered (%u/%d)", candidate,
                  static_cast<unsigned>(_probesSeen), CONFIG_AHD20_EMULATE_PROBES);
@@ -424,44 +437,90 @@ void DriverAhd::checkProbeDeadline()
 
 void DriverAhd::emulate(const std::vector<uint8_t>& frame)
 {
-    if (_addrInUse) {
-        return; // another device answers there: stay a passive listener
-    }
-
-    const uint8_t candidate = static_cast<uint8_t>(CONFIG_AHD20_EMULATE_ADDR);
-    if (frame[0] != candidate) {
-        return;
-    }
-
-    if (_claim == Claim::Observing) {
-        if (isPointerQuery(frame, candidate)) {
-            // A probe: the master now waits for an answer. Open the window in which a
-            // device could still answer (the RCD20 answers in 20-40 ms)
-            const int64_t now = esp_timer_get_time();
-            if (_lastProbeTime != 0) {
-                ESP_LOGI(TAG, "Probe to 0x%02X seen (%ld ms since the previous probe) - watching for an answer",
-                         candidate, static_cast<long>((now - _lastProbeTime) / 1000));
-            } else {
-                ESP_LOGI(TAG, "Probe to 0x%02X seen - watching for an answer", candidate);
-            }
-            _lastProbeTime = now;
-            _probeDeadline = now + PROBE_WINDOW_US;
-        } else {
-            ESP_LOGW(TAG, "Address 0x%02X is answered by a device (%zu bytes) - not claiming it",
-                     candidate, frame.size());
-            _addrInUse     = true;
-            _probesSeen    = 0;
-            _probeDeadline = 0;
+    if (_claim == Claim::Claimed) {
+        if (frame[0] == _myAddress) {
+            onFrameForMe(frame);
         }
         return;
     }
 
-    onFrameForMe(frame);
+    // Which candidate address is this frame about? Others are none of our business
+    const uint8_t addr = frame[0];
+    int idx = -1;
+    for (size_t i = 0; i < ModbusAddress::CANDIDATE_COUNT; ++i) {
+        if (ModbusAddress::CANDIDATES[i] == addr) {
+            idx = static_cast<int>(i);
+            break;
+        }
+    }
+    if (idx < 0) {
+        return;
+    }
+    const uint8_t candIdx = static_cast<uint8_t>(idx);
+
+    if (isProbe(frame, addr)) {
+        // A master query: open the window in which a device could still answer
+        // (the RCD20 answers in 20-40 ms)
+        if (!_allBusy && (candIdx != _candIdx)) {
+            return; // not the candidate this driver is trying right now
+        }
+        if (_allBusy) {
+            ESP_LOGE(TAG, "All candidate addresses are already used by other devices "
+                          "(0x%02X, 0x%02X, 0x%02X) - probe to 0x%02X",
+                     ModbusAddress::CANDIDATE_A, ModbusAddress::CANDIDATE_B,
+                     ModbusAddress::CANDIDATE_C, addr);
+        }
+        const int64_t now = esp_timer_get_time();
+        if (_lastProbeTime != 0) {
+            ESP_LOGI(TAG, "Probe to 0x%02X seen (%ld ms since the previous probe) - watching for an answer",
+                     addr, static_cast<long>((now - _lastProbeTime) / 1000));
+        } else {
+            ESP_LOGI(TAG, "Probe to 0x%02X seen - watching for an answer", addr);
+        }
+        _lastProbeTime = now;
+        _probeCand     = candIdx;
+        _probeDeadline = now + PROBE_WINDOW_US;
+        return;
+    }
+
+    // Anything else from that address = another device answered it
+    if ((_probeDeadline == 0) || (candIdx != _probeCand)) {
+        return; // not an answer to a probe this driver is timing
+    }
+    _probeDeadline = 0;
+
+    if (_allBusy) {
+        return; // already reported on the probe itself
+    }
+    if ((static_cast<size_t>(_candIdx) + 1) < ModbusAddress::CANDIDATE_COUNT) {
+        ++_candIdx;
+        _probesSeen = 0;
+        ESP_LOGW(TAG, "Address 0x%02X is answered by another device - trying 0x%02X",
+                 addr, ModbusAddress::CANDIDATES[_candIdx]);
+    } else {
+        _allBusy = true;
+        ESP_LOGE(TAG, "All candidate addresses are already used by other devices "
+                      "(0x%02X, 0x%02X, 0x%02X) - no address can be claimed",
+                 ModbusAddress::CANDIDATE_A, ModbusAddress::CANDIDATE_B, ModbusAddress::CANDIDATE_C);
+    }
 }
 
 void DriverAhd::onFrameForMe(const std::vector<uint8_t>& frame)
 {
     const uint8_t address = frame[0];
+
+    // 0x80 is polled with the other layout: the master reads 3 registers at 0x1000. The
+    // meaning of those registers is unknown, answer three zero registers and say so
+    if (address == ModbusAddress::CANDIDATE_C) {
+        if (isProbe(frame, address)) {
+            vTaskDelay(pdMS_TO_TICKS(CONFIG_AHD20_EMULATE_DELAY_MS));
+            sendFrame(std::vector<uint8_t>{ address, ModbusFunction::READ, 0x06,
+                                            0x00, 0x00, 0x00, 0x00, 0x00, 0x00 });
+            ESP_LOGW(TAG, "0x80: answered the 3 registers @0x%04X read with zeros (content unknown)",
+                     ModbusRegister::OTHER_BLOCK);
+        }
+        return;
+    }
 
     // The master asks the pointer: announce the 0x00C8 write, i.e. "write your 30
     // register display dataset to me". We never announce a read: we have no data to
@@ -523,24 +582,26 @@ void DriverAhd::onMasterWrite(const std::vector<uint8_t>& frame)
     }
 
     // register 0x00DC of the block = [flags][slot]: the slot the master refreshes now
-    const uint16_t selector = uint16from2Bytes(frame, 7 + (2 * DisplayBlock::SLOT_SEL));
+    const uint16_t selector = registerFromFrame(frame, DisplayBlock::SLOT_SEL);
     const uint8_t  slot     = static_cast<uint8_t>(selector & 0xFF);
 
     switch (slot) {
         case DisplayBlock::SLOT_T1:
-            publishSlotTemperature(frame, DataKey::upstairLeavingTemperature, "T1", selector, slot);
+            publishSlotValue(frame, DisplayBlock::MEASURED, DataKey::upstairLeavingTemperature, "T1", selector, slot);
             break;
         case DisplayBlock::SLOT_T2:
-            publishSlotTemperature(frame, DataKey::upstairOutdoorTemperature, "T2", selector, slot);
+            publishSlotValue(frame, DisplayBlock::MEASURED, DataKey::upstairOutdoorTemperature, "T2", selector, slot);
             break;
         case DisplayBlock::SLOT_T3:
-            publishSlotTemperature(frame, DataKey::upstairSourceTemperature, "T3", selector, slot);
+            publishSlotValue(frame, DisplayBlock::MEASURED, DataKey::upstairSourceTemperature, "T3", selector, slot);
             break;
         case DisplayBlock::SLOT_T4:
-            publishSlotTemperature(frame, DataKey::upstairReturnTemperature, "T4", selector, slot);
+            publishSlotValue(frame, DisplayBlock::MEASURED, DataKey::upstairReturnTemperature, "T4", selector, slot);
             break;
         case DisplayBlock::SLOT_TR:
-            publishSlotTemperature(frame, DataKey::upstairRoomTemperature, "TR", selector, slot);
+            publishSlotValue(frame, DisplayBlock::MEASURED, DataKey::upstairRoomTemperature, "TR", selector, slot);
+            // 0x00DE of the TR slot = requested room temperature in force (day / night / eco / frost)
+            publishSlotValue(frame, DisplayBlock::REQUESTED, DataKey::upstairSetpointTemperature, "TR setback", selector, slot);
             break;
         default:
             ESP_LOGI(TAG, "Master write 0x00DC=0x%04X: slot 0x%02X (unused)", selector, slot);
@@ -548,22 +609,21 @@ void DriverAhd::onMasterWrite(const std::vector<uint8_t>& frame)
     }
 }
 
-// Decode the measured temperature (0x00DD) of the slot the master is refreshing and push it
-// into the data model. The -50.00 "not connected" sentinel is never published.
-void DriverAhd::publishSlotTemperature(const std::vector<uint8_t>& frame, DataKey key,
-                                       const char* name, uint16_t selector, uint8_t slot)
+// Decode one register of the slot the master is refreshing and push it into the data model.
+// Usually 0x00DD (measured) or 0x00DE (requested / calculated). The -50.00 "not connected"
+// sentinel is never published.
+void DriverAhd::publishSlotValue(const std::vector<uint8_t>& frame, uint16_t reg, DataKey key,
+                                 const char* name, uint16_t selector, uint8_t slot)
 {
-    const int16_t measured = static_cast<int16_t>(uint16from2Bytes(frame, 7 + (2 * DisplayBlock::MEASURED)));
+    const int16_t value = static_cast<int16_t>(registerFromFrame(frame, reg));
 
-    if ((measured != DisplayBlock::NOT_CONNECTED) && (_pDatas != nullptr)) {
-        _pDatas->setByKey(key, static_cast<float>(measured) / 100.0f);
+    if ((value != DisplayBlock::NOT_CONNECTED) && (_pDatas != nullptr)) {
+        _pDatas->setByKey(key, static_cast<float>(value) / 100.0f);
     }
 
-    ESP_LOGI(TAG, "Master write 0x00DC=0x%04X: slot 0x%02X = %s %d (0.01 degC)",
-             selector, slot, name, measured);
+    ESP_LOGI(TAG, "Master write 0x00DC=0x%04X: slot 0x%02X = %s (%04X) %d (0.01 degC)",
+             selector, slot, name, reg, value);
 }
-
-#endif // CONFIG_AHD20_EMULATE
 
 // Static
 uint8_t DriverAhd::hex_to_val(char ch) {
