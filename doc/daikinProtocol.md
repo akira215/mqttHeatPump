@@ -35,7 +35,7 @@ Semantics: in `00 Fx yy` the address is the addressee, in `40 Fx yy` it is the r
 - The user notes describe the same check as "polynomial `0x9B`, initial value `0x00`, input and results reflected" - the bit-reflected view of the same LFSR (generator `0xD9`); they warn it **may differ for other Daikin products** (only ETVH16S18DA9W traffic is verified here).
 
 ### Routing in `DriverDaikin::onDataReceived()`
-- `crc check` -> optional `printPacket()` (`CONFIG_PRINT_DAIKIN_PACKETS`, **no address filter**: the `if(data[1] != 0x00) return;` guard in `printPacket()` is commented out, so everything incl. our own `40 FF 3x` echo is printed; `CONFIG_PRINT_DAIKIN_PACKETS` **off in `sdkconfig` since 2027-01-02**, like `CONFIG_PRINT_AHD20_PACKETS`) -> `direction = buffer[0]`, `address = buffer[1]`, `packetType = buffer[2]`.
+- `crc check` -> optional `printPacket()` (`CONFIG_PRINT_DAIKIN_PACKETS`, **no address filter**: the `if(data[1] != 0x00) return;` guard in `printPacket()` is commented out, so everything incl. our own `40 FF 3x` echo is printed; `CONFIG_PRINT_DAIKIN_PACKETS` **off in `sdkconfig` since 2027-01-02**; the AHD20 print `CONFIG_PRINT_AHD20_PACKETS` is **on** again) -> `direction = buffer[0]`, `address = buffer[1]`, `packetType = buffer[2]`.
 - `address == 0x00` -> `0x10` / `0x11` / `0x12` / `0x13` handlers (each gets `isResponse = (direction == Direction::RESPONSE)`).
 - `address == Address::DEVICE_ADDRESS` (0xFF) && REQUEST && `0x30..0x3F` -> `detectAvailableAddress()` while `_address == Address::UNKNOWN`, then `onBroadcastRequest()` (answers as `40 FF 3x`, §7).
 - else if `_address == Address::UNKNOWN` (discovery still running) -> `detectAvailableAddress()` (catches a `40 FF 30` = FF taken).

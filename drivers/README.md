@@ -107,12 +107,14 @@ on their own.
 | `Non hex character in a frame (n chars) - ignored` | a frame whose payload is not ASCII hex |
 | `UART RX timeout: discarding incomplete frame (n bytes)` | bytes arrived but no CR LF within 50 ms |
 | `Frame too short (n bytes) - ignored` | a `< 2` byte frame (needs slave + LRC) |
-| `RX idle: n bytes, n frames, n LRC errors, n incomplete, RX level n` | heartbeat after 5 s without any UART event |
 | `<hh:mm:ss> \| 03 03 00 01 00 03 F6` (raw printf) | **a received frame, LRC included** - `CONFIG_PRINT_AHD20_PACKETS`; one buffered `printf` per frame |
 | `Complete frame received (n bytes)` (VERBOSE only) | same frame, with its character count |
 
-Expected on a healthy bus (verified 2027-01-01): `RX idle: 1214 bytes, 38 frames, 0 LRC
-errors, 0 incomplete, RX level 1` and the 8-frame cycle `17 / 19 / 23 / 139` characters,
+The 5 s `RX idle: n bytes, n frames, n LRC errors, n incomplete, RX level n` heartbeat was
+**removed 2027-01-02** (`_bytesRx` / `_framesOk` / `_lrcErrors` / `_incomplete` are still
+counted but no longer logged).
+
+Expected on a healthy bus (verified 2027-01-01): the 8-frame cycle `17 / 19 / 23 / 139` characters,
 i.e. `03 03 00 01 00 03 F6` -> `03 03 06 00 03 00 A0 00 02 4F` -> `03 03 00 A0 00 02 58` ->
 `03 03 04 00 7D 07 E4 8E` -> `03 03 00 01 00 03 F6` -> `03 03 06 00 10 00 C8 00 1E FE` ->
 `03 10 00 C8 00 1E 3C <60 bytes> <LRC>` -> `03 10 00 C8 00 1E 07` every ~1.2 s.

@@ -244,16 +244,6 @@ void DriverAhd::uartRxTask(void *pvParameters)
                 instance->_incomplete++;
                 instance->_rxIndex = 0;
             }
-
-            // Heartbeat: proves the task is alive and tells whether anything reaches
-            // the UART at all (bytesRx stays 0 => no traffic, or a wrong RX level)
-            if (++instance->_idleTicks >= IDLE_HEARTBEAT) {
-                instance->_idleTicks = 0;
-                ESP_LOGI(TAG, "RX idle: %zu bytes, %zu frames, %zu LRC errors, %zu incomplete, RX level %d",
-                            instance->_bytesRx, instance->_framesOk, instance->_lrcErrors,
-                            instance->_incomplete,
-                            gpio_get_level(static_cast<gpio_num_t>(CONFIG_UART_RX)));
-            }
         }
     } // While(1)
 

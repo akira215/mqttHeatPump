@@ -125,7 +125,6 @@ void Main::setup(void)
     #ifdef CONFIG_ENABLE_AHD20
         // Setup AHD communication 
         _ahd = new DriverAhd();
-        _ahd->start();
     #endif
 
 }
@@ -163,7 +162,13 @@ void Main::onMqttConnection(bool connected, int res)
 
         static bool firstConnection = true; // one-shot per boot
 
+    #ifdef CONFIG_ENABLE_DAIKIN
         _hbs->start();
+    #endif
+
+    #ifdef CONFIG_ENABLE_AHD20
+        _ahd->start();
+    #endif
 
         ESP_LOGI(TAG, "MQTT Connected. Session present: %d", res);
 

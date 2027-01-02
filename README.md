@@ -142,3 +142,42 @@ ON going works
 
  * [Daikin ESP32 WiFi controller by Greg Davill](https://gregdavill.com/posts/daikin-esp-001/)
  * [Control your heat pump from Home Assistant with P1P2MQTT](https://github.com/Arnold-n/P1P2MQTT)
+
+## Flashing troubleshooting (backup procedure)
+
+Normally a plain `idf.py -p <COM> flash` works: the zHeat board has no USB-UART bridge,
+the USB socket goes straight to the ESP32-C6 native **USB-Serial/JTAG**, which is also the
+console (the only COM port of the board, VID:PID `303A:1001`).
+
+**Before anything else**: close every serial monitor (VS Code `idf.py monitor`,
+`idf_monitor.py`, `esp_idf_monitor`, PuTTY, ...). A COM port can be opened by one program
+only - a monitor left open makes esptool hang at `Connecting.............`.
+
+If esptool still cannot connect, e.g.
+
+```
+Serial port COM16:
+Connecting.............
+ERROR: Failed to connect to ESP32-C6: Serial data stream stopped: Possible serial noise or corruption
+```
+
+it means the chip is still running the application (the port stays open and esptool reads
+the firmware logs) and never entered download mode - the application owns the
+USB-Serial/JTAG, so its DTR/RTS reset sequence is ignored (`--before default-reset` and
+`--before usb-reset` both fail the same way). The board has **no RESET button** either.
+
+**Force the ROM download mode by hand** (backup procedure):
+
+1. **Unplug the USB cable**.
+2. Press and hold the **S1** push button (the only button of the board, on GPIO9 = the boot
+   strapping pin).
+3. **Plug the USB cable back in** while still holding S1.
+4. Keep holding ~1 s after power up, then **release S1**.
+5. The chip is now in download mode on the same USB-Serial/JTAG - the COM number may
+   change (Windows re-enumerates it), check `[System.IO.Ports.SerialPort]::GetPortNames()`.
+6. Flash again: `idf.py -p <COM> flash` (then `idf.py -p <COM> monitor`).
+
+Note: holding S1 at power up *is* "joint download boot" (GPIO8 = 1 via its pull-up,
+GPIO9 = 0) - the firmware does not start, there are no logs and no MQTT until the next
+power cycle with S1 released. If the board stays silent after a power cut, check that the
+enclosure is not pressing the button.

@@ -35,12 +35,10 @@ class DriverAhd final
     size_t _rxIndex = 0;            // index for the UART read buffer
 
     // Diagnostics counters (sniffer health check, no functional impact)
-    static constexpr uint32_t IDLE_HEARTBEAT   = 100;  // x 50 ms = 5 s without any UART event
     size_t       _bytesRx    = 0;            // raw ASCII bytes read from the UART
     size_t       _framesOk   = 0;            // frames with a valid LRC
     size_t       _lrcErrors  = 0;            // frames rejected by the LRC check
     size_t       _incomplete = 0;            // partial frames dropped after the 50 ms silence
-    uint32_t     _idleTicks  = 0;            // 50 ms idle ticks, for the heartbeat log
 
     uint8_t     _slaveId        = 0;
     uint8_t     _function       = 0;
