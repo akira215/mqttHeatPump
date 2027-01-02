@@ -101,6 +101,7 @@ void DriverAhd::defaultState()
     _pDatas->setByKey(DataKey::upstairReturnTemperature,  0.0f);
     _pDatas->setByKey(DataKey::upstairRoomTemperature,    0.0f);
     _pDatas->setByKey(DataKey::upstairSetpointTemperature, 0.0f);
+    _pDatas->setByKey(DataKey::upstairMode, "off");
 }
 
 void DriverAhd::sentBytes(const std::vector<uint8_t>& bytes) 
@@ -579,6 +580,20 @@ void DriverAhd::onMasterWrite(const std::vector<uint8_t>& frame)
     if (frame.size() < (7 + (2 * DisplayBlock::SIZE) + 1)) {
         ESP_LOGW(TAG, "Master write: frame too short (%zu bytes)", frame.size());
         return;
+    }
+
+    // Operating mode 0x00CF (high byte): in the static part of the block, present in every write
+    const uint8_t mode = static_cast<uint8_t>(registerFromFrame(frame, DisplayBlock::MODE) >> 8);
+    const char* modeName = nullptr;
+    switch (mode) {
+        case DisplayBlock::MODE_SCHEDULED:       modeName = "automatic day/night"; break;
+        case DisplayBlock::MODE_REQUESTED_DAY:   modeName = "day";                 break;
+        case DisplayBlock::MODE_REQUESTED_NIGHT: modeName = "night";               break;
+        case DisplayBlock::MODE_OFF:             modeName = "off";                 break;
+        default: break; // unknown mode, nothing published
+    }
+    if ((modeName != nullptr) && (_pDatas != nullptr)) {
+        _pDatas->setByKey(DataKey::upstairMode, modeName);
     }
 
     // register 0x00DC of the block = [flags][slot]: the slot the master refreshes now

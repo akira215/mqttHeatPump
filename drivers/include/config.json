@@ -193,9 +193,13 @@
       "current_temperature_topic": ")json" CONFIG_TOPIC_BASE R"json(upstair/room/temperature",
       "temperature_state_topic": ")json" CONFIG_TOPIC_BASE R"json(upstair/setpoint/state",
       "temperature_command_topic": ")json" CONFIG_TOPIC_BASE R"json(upstair/setpoint/set",
+      "preset_modes": ["automatic day/night", "day", "night", "off"],
+      "preset_mode_state_topic": ")json" CONFIG_TOPIC_BASE R"json(upstair/mode/state",
+      "preset_mode_command_topic": ")json" CONFIG_TOPIC_BASE R"json(upstair/mode/set",
+      "modes": ["off", "heat"],
       "mode_state_topic": ")json" CONFIG_TOPIC_BASE R"json(upstair/mode/state",
-      "mode_command_topic": ")json" CONFIG_TOPIC_BASE R"json(upstair/mode/set",
-      "modes": ["off", "heat"]
+      "mode_state_template": "{{ 'off' if value == 'off' else 'heat' }}",
+      "mode_command_topic": ")json" CONFIG_TOPIC_BASE R"json(upstair/mode/set"
     },
     "Upstair_leaving_temperature": {
       "platform": "sensor",

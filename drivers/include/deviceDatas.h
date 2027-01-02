@@ -51,6 +51,7 @@ enum class DataKey : size_t {
     upstairReturnTemperature,
     upstairRoomTemperature,
     upstairSetpointTemperature,
+    upstairMode,
     Count // Automatically tracks total number of keys
 };
 
@@ -116,6 +117,7 @@ public:
     Data<float>         upstairReturnTemperature  {"upstair/returnwater/temperature", 0, 0, 1, 3600, 0.05f};  // AHD20 slot 0x04 (T4)
     Data<float>         upstairRoomTemperature    {"upstair/room/temperature", 0, 0, 1, 3600, 0.05f};         // AHD20 slot 0x0D (TR)
     Data<float>         upstairSetpointTemperature {"upstair/setpoint/state", 0, 0, 1, 3600, 0.05f};           // AHD20 slot 0x0D 0x00DE: requested room temperature in force
+    Data<std::string>   upstairMode     {"upstair/mode/state", 0, 0, 0};   // AHD20 0x00CF: automatic day/night / day / night / off
 
     
     // O(1) Direct-indexed array (order must match DataKey enum)
@@ -145,7 +147,8 @@ public:
         &upstairSourceTemperature,
         &upstairReturnTemperature,
         &upstairRoomTemperature,
-        &upstairSetpointTemperature
+        &upstairSetpointTemperature,
+        &upstairMode
     }};
 
 private:
